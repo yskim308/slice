@@ -185,6 +185,7 @@ struct LogTableView: View {
                 Text("All").tag(0)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
             .frame(width: 150)
 
             Spacer()

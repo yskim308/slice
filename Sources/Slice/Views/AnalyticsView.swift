@@ -328,7 +328,8 @@ struct AnalyticsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 130)
+                .labelsHidden()
+                .frame(width: 140)
             }
 
             if report.totalMinutes == 0 || report.categoryTotals.isEmpty {
