@@ -118,7 +118,7 @@ struct RootView: View {
     private var detailContent: some View {
         switch selectedSection {
         case .weekGrid:
-            placeholder(title: "Week Grid", icon: "rectangle.grid.3x2")
+            WeekGridView(selectedDay: $selectedDay)
         case .dayFocus:
             placeholder(title: "Day Focus", icon: "calendar.day.timeline.left")
         case .month:
