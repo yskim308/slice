@@ -103,7 +103,7 @@ struct SlotEditorBar: View {
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut("d", modifiers: .command)
-                .help("Copy the top selected cell's category & note to all selected cells")
+                .help("Fill down from top selected cell or cell above (⌘D)")
 
                 Button(role: .destructive) {
                     onClear()

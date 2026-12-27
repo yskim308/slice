@@ -82,6 +82,29 @@ public enum IntervalReconciler {
             .sorted { $0.startMinute < $1.startMinute }
     }
 
+    /// Google Sheets-style Fill Down within a single day column:
+    /// - 1 selected slot copies the slot immediately above it.
+    /// - 2+ selected slots copy the topmost selected slot to all other selected slots below it.
+    public static func reconcileFillDown(existing: [IntervalRecord], selectedStarts: [Int], durationMinutes: Int) -> [IntervalRecord] {
+        let sorted = Array(Set(selectedStarts)).sorted()
+        guard durationMinutes > 0, let first = sorted.first else { return normalize(existing) }
+        let sourceStart = sorted.count == 1 ? first - durationMinutes : first
+        let targets = sorted.count == 1 ? [first] : Array(sorted.dropFirst())
+        let source = dominantOverlap(in: existing, rangeStart: sourceStart, rangeEnd: sourceStart + durationMinutes)
+
+        return targets.reduce(normalize(existing)) { current, targetStart in
+            if let source {
+                return reconcileUpsert(
+                    existing: current, targetStart: targetStart, targetDuration: durationMinutes,
+                    categoryID: source.categoryID, note: source.note,
+                    updateCategory: true, updateNote: true
+                )
+            } else {
+                return reconcileClear(existing: current, targetStart: targetStart, targetDuration: durationMinutes)
+            }
+        }
+    }
+
     public static func dominantOverlap(in entries: [IntervalRecord], rangeStart: Int, rangeEnd: Int) -> IntervalRecord? {
         entries.max { a, b in
             TimeSlotMath.overlapMinutes(entryStart: a.startMinute, entryDuration: a.durationMinutes, rangeStart: rangeStart, rangeEnd: rangeEnd)

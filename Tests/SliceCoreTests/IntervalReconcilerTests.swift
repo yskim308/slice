@@ -132,4 +132,49 @@ final class IntervalReconcilerTests: XCTestCase {
         let restored = Dictionary(uniqueKeysWithValues: before.map { ($0.startMinute, $0.slotState) })
         XCTAssertEqual(simulated, restored)
     }
+
+    func testFillDownSingleCellCopiesFromAbove() {
+        let existing = [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "atcoder")
+        ]
+        let result = IntervalReconciler.reconcileFillDown(
+            existing: existing,
+            selectedStarts: [500],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "atcoder"),
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: good, note: "atcoder")
+        ])
+    }
+
+    func testFillDownMultiRowCopiesTopCellDown() {
+        let existing = [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "project"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: bad, note: "rot")
+        ]
+        let result = IntervalReconciler.reconcileFillDown(
+            existing: existing,
+            selectedStarts: [480, 500, 520],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "project"),
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: good, note: "project"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: good, note: "project")
+        ])
+    }
+
+    func testFillDownFromEmptyTopCellClearsBelow() {
+        let existing = [
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: bad, note: "rot"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: bad, note: "youtube")
+        ]
+        let result = IntervalReconciler.reconcileFillDown(
+            existing: existing,
+            selectedStarts: [480, 500, 520],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [])
+    }
 }

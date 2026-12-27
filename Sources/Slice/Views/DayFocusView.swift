@@ -93,8 +93,13 @@ struct DayFocusView: View {
                                 isNoteFieldFocused = false; isListFocused = true
                             },
                             onFillDown: {
-                                let src = selectedSlots.sorted().first.flatMap { dominantRecord(for: $0) }
-                                store.fillDown(slots: selectedSlots, source: src, categories: categories, durationMinutes: settings.intervalMinutes)
+                                store.fillDown(slots: selectedSlots, durationMinutes: settings.intervalMinutes)
+                                if let first = selectedSlots.sorted().first,
+                                   let entry = store.fetchEntries(forDayKeys: [first.dayKey.rawValue])[SlotAddress(dayKey: first.dayKey, startMinute: first.startMinute)] {
+                                    noteText = entry.note
+                                } else {
+                                    noteText = ""
+                                }
                                 isListFocused = true
                             },
                             onClear: {

@@ -111,20 +111,19 @@ final class SliceStore {
         )
     }
 
-    func fillDown(
-        slots: Set<SlotAddress>,
-        source: IntervalRecord?,
-        categories: [SliceCategory],
-        durationMinutes: Int
-    ) {
-        let sorted = slots.sorted()
-        guard sorted.count > 1 else { return }
-        let sourceCat = source?.categoryID.flatMap { id in categories.first { $0.id == id } }
-        upsertSlots(
-            Array(sorted.dropFirst()), category: sourceCat, note: source?.note ?? "",
-            updateCategory: true, updateNote: true, durationMinutes: durationMinutes,
-            actionName: "Fill Down"
-        )
+    func fillDown(slots: Set<SlotAddress>, durationMinutes: Int) {
+        guard !slots.isEmpty else { return }
+        var allChanges: [SlotChange] = []
+        for (dayKey, dayAddresses) in Dictionary(grouping: slots, by: \.dayKey) {
+            let before = fetchEntries(forDayKeys: [dayKey.rawValue]).values.map(\.intervalRecord)
+            let after = IntervalReconciler.reconcileFillDown(
+                existing: before,
+                selectedStarts: dayAddresses.map(\.startMinute),
+                durationMinutes: durationMinutes
+            )
+            allChanges.append(contentsOf: IntervalReconciler.diffChanges(dayKey: dayKey, before: before, after: after))
+        }
+        commitChanges(allChanges, actionName: "Fill Down")
     }
 
     func clearSlots(_ addresses: [SlotAddress], durationMinutes: Int? = nil, actionName: String = "Clear Slots") {

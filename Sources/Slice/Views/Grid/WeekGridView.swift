@@ -186,8 +186,13 @@ struct WeekGridView: View {
                                 isNoteFieldFocused = false; isGridFocused = true
                             },
                             onFillDown: {
-                                let src = selectedSlots.sorted().first.flatMap { bundle.dominant(for: $0, interval: settings.intervalMinutes) }
-                                store.fillDown(slots: selectedSlots, source: src, categories: categories, durationMinutes: settings.intervalMinutes)
+                                store.fillDown(slots: selectedSlots, durationMinutes: settings.intervalMinutes)
+                                if let first = selectedSlots.sorted().first,
+                                   let entry = store.fetchEntries(forDayKeys: [first.dayKey.rawValue])[SlotAddress(dayKey: first.dayKey, startMinute: first.startMinute)] {
+                                    noteText = entry.note
+                                } else {
+                                    noteText = ""
+                                }
                                 isGridFocused = true
                             },
                             onClear: {
