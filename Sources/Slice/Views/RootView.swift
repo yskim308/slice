@@ -24,17 +24,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .importExport: return "arrow.up.arrow.down.square"
         }
     }
-
-    var group: String {
-        switch self {
-        case .weekGrid, .dayFocus, .month, .logTable:
-            return "Log"
-        case .analytics:
-            return "Analyze"
-        case .categories, .importExport:
-            return "Manage"
-        }
-    }
 }
 
 struct RootView: View {
@@ -122,15 +111,6 @@ struct RootView: View {
             ImportExportView()
         }
     }
-
-    private func placeholder(title: String, icon: String) -> some View {
-        ContentUnavailableView(
-            title,
-            systemImage: icon,
-            description: Text("Coming in the next milestone.")
-        )
-    }
-
 }
 
 private struct TodaySummaryCard: View {
@@ -173,23 +153,7 @@ private struct TodaySummaryCard: View {
                     .font(.caption.monospacedDigit().weight(.medium))
             }
 
-            GeometryReader { geo in
-                let total = max(1, todayMinutes)
-                HStack(spacing: 1) {
-                    if todayBreakdown.isEmpty {
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(Color.primary.opacity(0.08))
-                    } else {
-                        ForEach(Array(todayBreakdown.enumerated()), id: \.offset) { _, segment in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Color(hex: segment.colorHex))
-                                .frame(width: max(3, geo.size.width * CGFloat(segment.minutes) / CGFloat(total)))
-                        }
-                    }
-                }
-            }
-            .frame(height: 8)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            StackedCategoryBar(segments: todayBreakdown, totalMinutes: todayMinutes, height: 8)
 
             Text(todayDay.formattedMedium)
                 .font(.caption2)

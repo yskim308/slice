@@ -27,20 +27,11 @@ struct SliceApp: App {
 
     init() {
         do {
-            let isDemo = ProcessInfo.processInfo.environment["SLICE_DEMO"] == "1"
-                || CommandLine.arguments.contains("--demo")
-            let container = try ModelContainerFactory.makeContainer(inMemory: isDemo)
+            let container = try ModelContainerFactory.makeContainer()
             self.modelContainer = container
-            let settingsStore = SettingsStore(defaults: isDemo ? UserDefaults(suiteName: "com.slice.app.demo") ?? .standard : .standard)
+            let settingsStore = SettingsStore()
             let sliceStore = SliceStore(modelContext: container.mainContext)
             sliceStore.seedDefaultCategoriesIfNeeded()
-            if isDemo {
-                settingsStore.intervalMinutes = 20
-                settingsStore.dayStartMinute = 480
-                settingsStore.dayEndMinute = 1560
-                settingsStore.weekStartsOnMonday = false
-                DemoDataSeeder.seed(into: sliceStore, today: settingsStore.currentLogicalSlot().dayKey)
-            }
             _settings = State(initialValue: settingsStore)
             _store = State(initialValue: sliceStore)
         } catch {

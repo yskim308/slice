@@ -274,23 +274,11 @@ struct MenuBarPopoverView: View {
                         .font(.caption2.monospacedDigit().weight(.medium))
                 }
 
-                GeometryReader { geo in
-                    let total = max(1, todayTotalMinutes)
-                    HStack(spacing: 1) {
-                        if todaySegments.isEmpty {
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color.primary.opacity(0.08))
-                        } else {
-                            ForEach(todaySegments, id: \.id) { seg in
-                                RoundedRectangle(cornerRadius: 2)
-                                    .fill(Color(hex: seg.hex))
-                                    .frame(width: max(3, geo.size.width * CGFloat(seg.minutes) / CGFloat(total)))
-                            }
-                        }
-                    }
-                }
-                .frame(height: 8)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                StackedCategoryBar(
+                    segments: todaySegments.map { ($0.hex, $0.minutes) },
+                    totalMinutes: todayTotalMinutes,
+                    height: 8
+                )
             }
 
             Divider()
@@ -339,27 +327,7 @@ struct MenuBarPopoverView: View {
     }
 
     private func applyNote(_ text: String, suggestedCategoryID: UUID?) {
-        if currentEntry?.category == nil,
-           let cid = suggestedCategoryID,
-           let cat = categories.first(where: { $0.id == cid }) {
-            store.upsertSlots(
-                [targetSlot],
-                category: cat,
-                note: text,
-                updateCategory: true,
-                updateNote: true,
-                durationMinutes: settings.intervalMinutes
-            )
-        } else {
-            store.upsertSlots(
-                [targetSlot],
-                category: nil,
-                note: text,
-                updateCategory: false,
-                updateNote: true,
-                durationMinutes: settings.intervalMinutes
-            )
-        }
+        store.applyNote(to: [targetSlot], text: text, suggestedCategoryID: suggestedCategoryID, categories: categories, durationMinutes: settings.intervalMinutes)
         flashSaved()
     }
 

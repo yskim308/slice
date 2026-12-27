@@ -119,29 +119,12 @@ struct MonthOverviewView: View {
 
     private var headerBar: some View {
         HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Button {
-                    displayedMonth = displayedMonth.addingMonths(-1)
-                } label: {
-                    Image(systemName: "chevron.left")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button("This Month") {
-                    displayedMonth = todayLogical.monthStart()
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button {
-                    displayedMonth = displayedMonth.addingMonths(1)
-                } label: {
-                    Image(systemName: "chevron.right")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+            DateNavButtons(
+                todayTitle: "This Month",
+                onPrevious: { displayedMonth = displayedMonth.addingMonths(-1) },
+                onToday: { displayedMonth = todayLogical.monthStart() },
+                onNext: { displayedMonth = displayedMonth.addingMonths(1) }
+            )
 
             Text(displayedMonth.formattedMonthYear)
                 .font(.title3.weight(.semibold))
@@ -209,17 +192,11 @@ struct MonthOverviewView: View {
             Spacer(minLength: 4)
 
             if focusCategoryID == nil && totalMinutes > 0 {
-                GeometryReader { geo in
-                    HStack(spacing: 1) {
-                        ForEach(segments, id: \.id) { seg in
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(Color(hex: seg.hex))
-                                .frame(width: max(3, geo.size.width * CGFloat(seg.minutes) / CGFloat(totalMinutes)))
-                        }
-                    }
-                }
-                .frame(height: 10)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
+                StackedCategoryBar(
+                    segments: segments.map { ($0.hex, $0.minutes) },
+                    totalMinutes: totalMinutes,
+                    height: 10
+                )
 
                 // Up to 2 top mini-labels
                 VStack(alignment: .leading, spacing: 1) {

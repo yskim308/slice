@@ -129,10 +129,6 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
         DayKey.weekdayLongNames[weekday]
     }
 
-    public var weekdayInitial: String {
-        DayKey.weekdayInitials[weekday]
-    }
-
     public func weekStart(weekStartsOnMonday: Bool) -> DayKey {
         let wd = weekday // 1=Sun..7=Sat
         let offset = weekStartsOnMonday ? ((wd + 5) % 7) : (wd - 1)
@@ -150,11 +146,6 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
 
     public func monthEnd() -> DayKey {
         DayKey(year: year, month: month, day: DayKey.daysInMonth(year: year, month: month))
-    }
-
-    public func monthDays() -> [DayKey] {
-        let maxDay = DayKey.daysInMonth(year: year, month: month)
-        return (1...maxDay).map { DayKey(year: year, month: month, day: $0) }
     }
 
     /// Full calendar grid (multiple of 7 days) covering the month.
@@ -203,10 +194,6 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
         "\(DayKey.monthLongNames[month]) \(year)"
     }
 
-    public var formattedWeekCode: String {
-        String(format: "%02d%02d%02d", year % 100, month, day)
-    }
-
     // MARK: - Pure-Integer Helpers
 
     public static func isLeapYear(_ year: Int) -> Bool {
@@ -239,7 +226,6 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
     private static let monthLongNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
     private static let weekdayShortNames = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
     private static let weekdayLongNames = ["", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-    private static let weekdayInitials = ["", "S", "M", "T", "W", "T", "F", "S"]
 
     private static let gregorianCalendar: Calendar = {
         var cal = Calendar(identifier: .gregorian)

@@ -45,9 +45,6 @@ swift test
 # Run directly from terminal
 swift run Slice
 
-# Run with isolated in-memory sample data (does not touch slice.store)
-swift run Slice --demo
-
 # Package as a standalone macOS app bundle (build/Slice.app)
 ./scripts/build-app.sh
 open build/Slice.app

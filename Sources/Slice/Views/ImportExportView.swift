@@ -230,85 +230,65 @@ struct ImportExportView: View {
 
     // MARK: - File Panels
 
-    private func chooseWeeklyCSV() {
+    private func chooseOpenURL(types: [UTType]) -> URL? {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
+        panel.allowedContentTypes = types
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func chooseSaveURL(defaultName: String, type: UTType) -> URL? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [type]
+        panel.nameFieldStringValue = defaultName
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    private func chooseWeeklyCSV() {
+        guard let url = chooseOpenURL(types: [.commaSeparatedText, .plainText]) else { return }
         do {
-            let content = try String(contentsOf: url, encoding: .utf8)
-            weeklyCSVContent = content
+            weeklyCSVContent = try String(contentsOf: url, encoding: .utf8)
             weeklyFilename = url.lastPathComponent
             if let inferred = ImportExportEngine.inferWeekStartDay(from: url.lastPathComponent) {
                 weeklyStartDay = inferred
             }
-        } catch {
-            showStatus("Could not read CSV file: \(error.localizedDescription)", isError: true)
-        }
+        } catch { showStatus("Could not read CSV file: \(error.localizedDescription)", isError: true) }
     }
 
     private func exportJSONBackup() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "slice-backup-\(DayKey.today().rawValue).json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = chooseSaveURL(defaultName: "slice-backup-\(DayKey.today().rawValue).json", type: .json) else { return }
         do {
             let snaps = SliceStore.snapshots(categories: categories, entries: entries)
-            let data = try ImportExportEngine.encodeBackup(categories: snaps.categories, entries: snaps.entries)
-            try data.write(to: url, options: .atomic)
+            try ImportExportEngine.encodeBackup(categories: snaps.categories, entries: snaps.entries).write(to: url, options: .atomic)
             showStatus("Exported JSON backup to \(url.lastPathComponent).")
-        } catch {
-            showStatus("Export failed: \(error.localizedDescription)", isError: true)
-        }
+        } catch { showStatus("Export failed: \(error.localizedDescription)", isError: true) }
     }
 
     private func exportTidyCSV() {
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = "slice-entries-\(DayKey.today().rawValue).csv"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = chooseSaveURL(defaultName: "slice-entries-\(DayKey.today().rawValue).csv", type: .commaSeparatedText) else { return }
         do {
             let snaps = SliceStore.snapshots(categories: categories, entries: entries)
-            let csv = ImportExportEngine.exportTidyCSV(entries: snaps.entries, categories: snaps.categories)
-            try csv.write(to: url, atomically: true, encoding: .utf8)
+            try ImportExportEngine.exportTidyCSV(entries: snaps.entries, categories: snaps.categories).write(to: url, atomically: true, encoding: .utf8)
             showStatus("Exported \(snaps.entries.count) entries to \(url.lastPathComponent).")
-        } catch {
-            showStatus("CSV export failed: \(error.localizedDescription)", isError: true)
-        }
+        } catch { showStatus("CSV export failed: \(error.localizedDescription)", isError: true) }
     }
 
     private func importJSONBackup() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = chooseOpenURL(types: [.json]) else { return }
         do {
-            let data = try Data(contentsOf: url)
-            let payload = try ImportExportEngine.decodeBackup(data)
-            let res = store.importBackup(payload, replaceExisting: replaceOnJSONImport)
+            let res = store.importBackup(try ImportExportEngine.decodeBackup(Data(contentsOf: url)), replaceExisting: replaceOnJSONImport)
             showStatus("Imported \(res.entries) entries and \(res.categories) new categories from JSON.")
-        } catch {
-            showStatus("JSON import failed: \(error.localizedDescription)", isError: true)
-        }
+        } catch { showStatus("JSON import failed: \(error.localizedDescription)", isError: true) }
     }
 
     private func importTidyCSV() {
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.commaSeparatedText, .plainText]
-        panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let url = chooseOpenURL(types: [.commaSeparatedText, .plainText]) else { return }
         do {
-            let csv = try String(contentsOf: url, encoding: .utf8)
-            let rows = ImportExportEngine.parseTidyCSV(csv)
-            guard !rows.isEmpty else {
-                showStatus("No valid entries found in CSV.", isError: true)
-                return
-            }
+            let rows = ImportExportEngine.parseTidyCSV(try String(contentsOf: url, encoding: .utf8))
+            guard !rows.isEmpty else { showStatus("No valid entries found in CSV.", isError: true); return }
             let res = store.importRows(rows)
             showStatus("Imported \(res.importedEntries) entries (created \(res.createdCategories) new categories).")
-        } catch {
-            showStatus("CSV import failed: \(error.localizedDescription)", isError: true)
-        }
+        } catch { showStatus("CSV import failed: \(error.localizedDescription)", isError: true) }
     }
 
     private func showStatus(_ message: String, isError: Bool = false) {

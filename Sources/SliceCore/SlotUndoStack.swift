@@ -52,7 +52,6 @@ public struct SlotUndoStack: Sendable {
     public var undoActionName: String? { undoStack.last?.actionName }
     public var redoActionName: String? { redoStack.last?.actionName }
     public var undoCount: Int { undoStack.count }
-    public var redoCount: Int { redoStack.count }
 
     public mutating func record(_ command: SlotEditCommand) {
         guard !command.changes.isEmpty else { return }

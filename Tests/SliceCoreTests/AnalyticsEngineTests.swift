@@ -48,7 +48,7 @@ final class AnalyticsEngineTests: XCTestCase {
         XCTAssertEqual(report.totalMinutes, 60)
         XCTAssertEqual(report.categoryTotals.count, 2)
         XCTAssertTrue(report.categoryTotals.contains(where: { $0.name == "Social" && $0.minutes == 20 }))
-        XCTAssertTrue(report.hourlyProfile.contains(where: { $0.logicalHour == 24 && $0.minutes == 40 }))
-        XCTAssertEqual(report.heatmapCells.count, 2)
+        XCTAssertTrue(report.categoryTotals.contains(where: { $0.name == "Bad" && $0.minutes == 40 }))
+        XCTAssertEqual(report.topNotes.first?.displayName, "youtube")
     }
 }

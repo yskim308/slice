@@ -81,6 +81,19 @@ final class TimeEntry {
         DayKey(rawValue: dayKey)
     }
 
+    var slotState: SlotState {
+        SlotState(durationMinutes: durationMinutes, categoryID: category?.id, note: note)
+    }
+
+    var intervalRecord: IntervalRecord {
+        IntervalRecord(
+            startMinute: startMinute,
+            durationMinutes: durationMinutes,
+            categoryID: category?.id,
+            note: note
+        )
+    }
+
     var snapshot: EntrySnapshot? {
         guard let dk = DayKey(rawValue: dayKey) else { return nil }
         return EntrySnapshot(

@@ -53,9 +53,6 @@ public struct AnalyticsFilter: Sendable, Equatable {
     public var timeEndMinute: Int
     /// 1 = Sunday ... 7 = Saturday
     public var allowedWeekdays: Set<Int>
-    /// Empty means include all categories (and uncategorized).
-    public var selectedCategoryIDs: Set<UUID>
-    public var noteQuery: String
 
     public static let allWeekdays: Set<Int> = [1, 2, 3, 4, 5, 6, 7]
     public static let weekdaysOnly: Set<Int> = [2, 3, 4, 5, 6]
@@ -66,17 +63,13 @@ public struct AnalyticsFilter: Sendable, Equatable {
         endDay: DayKey,
         timeStartMinute: Int = 480,
         timeEndMinute: Int = 1560,
-        allowedWeekdays: Set<Int> = AnalyticsFilter.allWeekdays,
-        selectedCategoryIDs: Set<UUID> = [],
-        noteQuery: String = ""
+        allowedWeekdays: Set<Int> = AnalyticsFilter.allWeekdays
     ) {
         self.startDay = startDay
         self.endDay = endDay
         self.timeStartMinute = timeStartMinute
         self.timeEndMinute = timeEndMinute
         self.allowedWeekdays = allowedWeekdays
-        self.selectedCategoryIDs = selectedCategoryIDs
-        self.noteQuery = noteQuery
     }
 
     public func matchesDay(_ day: DayKey) -> Bool {
