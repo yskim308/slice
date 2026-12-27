@@ -137,6 +137,13 @@ struct DayFocusView: View {
                         .focused($isListFocused)
                         .focusEffectDisabled()
                         .onKeyPress { handleKeyPress($0) }
+                        .onDeleteCommand {
+                            guard !isNoteFieldFocused,
+                                  !(NSApp.keyWindow?.firstResponder is NSTextView),
+                                  !selectedSlots.isEmpty else { return }
+                            store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
+                            noteText = ""
+                        }
 
                     if !selectedSlots.isEmpty {
                         SlotEditorBar(
@@ -158,6 +165,7 @@ struct DayFocusView: View {
                                     durationMinutes: settings.intervalMinutes,
                                     actionName: "Assign Category"
                                 )
+                                isListFocused = true
                             },
                             onApplyNote: { text, suggestedCatID in
                                 applyNote(text, suggestedCategoryID: suggestedCatID)
@@ -166,6 +174,7 @@ struct DayFocusView: View {
                             onClear: {
                                 store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
                                 noteText = ""
+                                isListFocused = true
                             },
                             onDismiss: {
                                 selectedSlots.removeAll()
@@ -603,6 +612,7 @@ struct DayFocusView: View {
             durationMinutes: settings.intervalMinutes,
             actionName: "Fill Down"
         )
+        isListFocused = true
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
@@ -640,6 +650,13 @@ struct DayFocusView: View {
             cursorSlot = nil
             return .handled
         default:
+            if press.characters == "\u{7F}" || press.characters == "\u{08}" || press.characters == "\u{F728}" {
+                if !selectedSlots.isEmpty {
+                    store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
+                    noteText = ""
+                    return .handled
+                }
+            }
             break
         }
         return .ignored

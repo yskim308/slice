@@ -274,6 +274,13 @@ struct WeekGridView: View {
                                 .onKeyPress { press in
                                     handleKeyPress(press, bundle: bundle)
                                 }
+                                .onDeleteCommand {
+                                    guard !isNoteFieldFocused,
+                                          !(NSApp.keyWindow?.firstResponder is NSTextView),
+                                          !selectedSlots.isEmpty else { return }
+                                    store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
+                                    noteText = ""
+                                }
                         }
                         .onAppear {
                             let target = slots.contains(currentLogicalSlot.startMinute) ? currentLogicalSlot.startMinute : slots.first
@@ -306,6 +313,7 @@ struct WeekGridView: View {
                             onClear: {
                                 store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
                                 noteText = ""
+                                isGridFocused = true
                             },
                             onDismiss: {
                                 selectedSlots.removeAll()
@@ -763,6 +771,7 @@ struct WeekGridView: View {
             durationMinutes: settings.intervalMinutes,
             actionName: "Assign Category"
         )
+        isGridFocused = true
     }
 
     private func applyNote(_ text: String, suggestedCategoryID: UUID?, to targets: [SlotAddress]) {
@@ -797,6 +806,7 @@ struct WeekGridView: View {
             durationMinutes: settings.intervalMinutes,
             actionName: "Fill Down"
         )
+        isGridFocused = true
     }
 
     private func handleKeyPress(_ press: KeyPress, bundle: WeekDataBundle) -> KeyPress.Result {
@@ -843,6 +853,13 @@ struct WeekGridView: View {
             cursorSlot = nil
             return .handled
         default:
+            if press.characters == "\u{7F}" || press.characters == "\u{08}" || press.characters == "\u{F728}" {
+                if !selectedSlots.isEmpty {
+                    store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
+                    noteText = ""
+                    return .handled
+                }
+            }
             if press.characters == "e" && !selectedSlots.isEmpty && press.modifiers.isEmpty {
                 isNoteFieldFocused = true
                 return .handled

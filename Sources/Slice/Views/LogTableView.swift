@@ -124,6 +124,17 @@ struct LogTableView: View {
                         editingEntry = entry
                     }
                 }
+                .onDeleteCommand {
+                    guard !(NSApp.keyWindow?.firstResponder is NSTextView),
+                          !selection.isEmpty else { return }
+                    let addresses = selection.compactMap { id -> SlotAddress? in
+                        guard let entry = entries.first(where: { $0.id == id }),
+                              let dk = entry.parsedDayKey else { return nil }
+                        return SlotAddress(dayKey: dk, startMinute: entry.startMinute)
+                    }
+                    store.clearSlots(addresses, actionName: addresses.count == 1 ? "Delete Entry" : "Delete Entries")
+                    selection.removeAll()
+                }
             }
         }
         .sheet(item: $editingEntry) { entry in
