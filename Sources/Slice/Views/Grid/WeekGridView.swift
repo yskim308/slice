@@ -33,6 +33,7 @@ struct WeekGridView: View {
 
     @State private var selectedSlots: Set<SlotAddress> = []
     @State private var anchorSlot: SlotAddress?
+    @State private var cursorSlot: SlotAddress?
     @State private var noteText: String = ""
     @State private var showInspector: Bool = true
     @State private var paintMode: Bool = false
@@ -309,6 +310,7 @@ struct WeekGridView: View {
                             onDismiss: {
                                 selectedSlots.removeAll()
                                 anchorSlot = nil
+                                cursorSlot = nil
                                 isNoteFieldFocused = false
                             }
                         )
@@ -603,6 +605,7 @@ struct WeekGridView: View {
                         } else {
                             selectedSlots = rect
                             anchorSlot = SlotAddress(dayKey: weekDays[start.dayIdx], startMinute: slots[start.rowIdx])
+                            cursorSlot = SlotAddress(dayKey: weekDays[end.dayIdx], startMinute: slots[end.rowIdx])
                             syncNoteFieldWithSelection(bundle: bundle)
                         }
                     }
@@ -721,16 +724,20 @@ struct WeekGridView: View {
            let bDay = weekDays.firstIndex(of: address.dayKey),
            let bRow = slots.firstIndex(of: address.startMinute) {
             selectedSlots = addressesInRect(from: GridCoords(dayIdx: aDay, rowIdx: aRow), to: GridCoords(dayIdx: bDay, rowIdx: bRow))
+            cursorSlot = address
         } else if modifiers.contains(.command) {
             if selectedSlots.contains(address) {
                 selectedSlots.remove(address)
+                if cursorSlot == address { cursorSlot = selectedSlots.first }
             } else {
                 selectedSlots.insert(address)
                 anchorSlot = address
+                cursorSlot = address
             }
         } else {
             selectedSlots = [address]
             anchorSlot = address
+            cursorSlot = address
         }
         syncNoteFieldWithSelection(bundle: bundle)
         isGridFocused = true
@@ -833,6 +840,7 @@ struct WeekGridView: View {
         case .escape:
             selectedSlots.removeAll()
             anchorSlot = nil
+            cursorSlot = nil
             return .handled
         default:
             if press.characters == "e" && !selectedSlots.isEmpty && press.modifiers.isEmpty {
@@ -844,10 +852,11 @@ struct WeekGridView: View {
     }
 
     private func moveSelection(dDay: Int, dRow: Int, extend: Bool, bundle: WeekDataBundle) {
-        guard let current = (extend ? selectedSlots.max() : nil) ?? anchorSlot ?? selectedSlots.first else {
+        guard let current = cursorSlot ?? anchorSlot ?? selectedSlots.first else {
             let initial = SlotAddress(dayKey: currentLogicalSlot.dayKey, startMinute: currentLogicalSlot.startMinute)
             selectedSlots = [initial]
             anchorSlot = initial
+            cursorSlot = initial
             syncNoteFieldWithSelection(bundle: bundle)
             return
         }
@@ -859,6 +868,7 @@ struct WeekGridView: View {
         let newRow = max(0, min(slots.count - 1, curRow + dRow))
         let next = SlotAddress(dayKey: weekDays[newDay], startMinute: slots[newRow])
 
+        cursorSlot = next
         if extend, let anchor = anchorSlot,
            let aDay = weekDays.firstIndex(of: anchor.dayKey),
            let aRow = slots.firstIndex(of: anchor.startMinute) {

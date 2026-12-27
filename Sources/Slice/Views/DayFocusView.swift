@@ -15,6 +15,7 @@ struct DayFocusView: View {
 
     @State private var selectedSlots: Set<SlotAddress> = []
     @State private var anchorSlot: SlotAddress?
+    @State private var cursorSlot: SlotAddress?
     @State private var noteText: String = ""
     @State private var showDatePicker = false
 
@@ -169,6 +170,7 @@ struct DayFocusView: View {
                             onDismiss: {
                                 selectedSlots.removeAll()
                                 anchorSlot = nil
+                                cursorSlot = nil
                                 isNoteFieldFocused = false
                             }
                         )
@@ -194,6 +196,8 @@ struct DayFocusView: View {
                 Button {
                     selectedDay = selectedDay.addingDays(-1)
                     selectedSlots.removeAll()
+                    anchorSlot = nil
+                    cursorSlot = nil
                 } label: {
                     Image(systemName: "chevron.left")
                 }
@@ -203,6 +207,8 @@ struct DayFocusView: View {
                 Button("Today") {
                     selectedDay = currentLogicalSlot.dayKey
                     selectedSlots.removeAll()
+                    anchorSlot = nil
+                    cursorSlot = nil
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -210,6 +216,8 @@ struct DayFocusView: View {
                 Button {
                     selectedDay = selectedDay.addingDays(1)
                     selectedSlots.removeAll()
+                    anchorSlot = nil
+                    cursorSlot = nil
                 } label: {
                     Image(systemName: "chevron.right")
                 }
@@ -238,6 +246,8 @@ struct DayFocusView: View {
                             selectedDay = DayKey(date: newDate)
                             showDatePicker = false
                             selectedSlots.removeAll()
+                            anchorSlot = nil
+                            cursorSlot = nil
                         }
                     ),
                     displayedComponents: .date
@@ -539,16 +549,20 @@ struct DayFocusView: View {
             let low = min(aIdx, rowIdx)
             let high = max(aIdx, rowIdx)
             selectedSlots = Set((low...high).map { SlotAddress(dayKey: selectedDay, startMinute: slots[$0]) })
+            cursorSlot = address
         } else if modifiers.contains(.command) {
             if selectedSlots.contains(address) {
                 selectedSlots.remove(address)
+                if cursorSlot == address { cursorSlot = selectedSlots.first }
             } else {
                 selectedSlots.insert(address)
                 anchorSlot = address
+                cursorSlot = address
             }
         } else {
             selectedSlots = [address]
             anchorSlot = address
+            cursorSlot = address
         }
         if let first = selectedSlots.sorted().first {
             noteText = dominantRecord(for: first)?.note ?? ""
@@ -623,6 +637,7 @@ struct DayFocusView: View {
         case .escape:
             selectedSlots.removeAll()
             anchorSlot = nil
+            cursorSlot = nil
             return .handled
         default:
             break
@@ -631,16 +646,18 @@ struct DayFocusView: View {
     }
 
     private func move(delta: Int, extend: Bool) {
-        guard let current = (extend ? selectedSlots.max() : nil) ?? anchorSlot ?? selectedSlots.first,
+        guard let current = cursorSlot ?? anchorSlot ?? selectedSlots.first,
               let idx = slots.firstIndex(of: current.startMinute) else {
             let initial = SlotAddress(dayKey: selectedDay, startMinute: slots.first ?? settings.dayStartMinute)
             selectedSlots = [initial]
             anchorSlot = initial
+            cursorSlot = initial
             noteText = dominantRecord(for: initial)?.note ?? ""
             return
         }
         let nextIdx = max(0, min(slots.count - 1, idx + delta))
         let next = SlotAddress(dayKey: selectedDay, startMinute: slots[nextIdx])
+        cursorSlot = next
         if extend, let anchor = anchorSlot, let aIdx = slots.firstIndex(of: anchor.startMinute) {
             let low = min(aIdx, nextIdx)
             let high = max(aIdx, nextIdx)
