@@ -20,12 +20,8 @@ struct MenuBarLabelView: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             Image(systemName: isCurrentSlotLogged ? "chart.pie.fill" : "clock")
-            if settings.showMenuBarSlotLabel {
-                Text(TimeSlotMath.formatMinute(currentSlot.startMinute).time)
-                    .font(.system(size: 11, design: .monospaced))
-            }
             if settings.showUnloggedDot && !isCurrentSlotLogged {
                 Text("•")
                     .font(.system(size: 14, weight: .bold))

@@ -34,7 +34,6 @@ struct SettingsView: View {
             }
 
             Section("Menu Bar Companion") {
-                Toggle("Show current slot time in menu bar", isOn: $settings.showMenuBarSlotLabel)
                 Toggle("Show orange dot when current slot is unlogged", isOn: $settings.showUnloggedDot)
             }
 

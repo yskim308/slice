@@ -18,7 +18,7 @@ A fast, keyboard-first native macOS time-tracking and analytics app built with *
   - **Analytics** (`⌘5`) — Focused **Category Breakdown** (Donut or Bars) with **Date Range** presets/pickers, **Time-of-Day Range** dual slider, weekday filters, and saved filter presets.
   - **Categories** (`⌘6`) — Add, recolor (pastel presets or custom picker), assign `1`–`9` shortcuts, reorder, archive, or delete categories with instant propagation everywhere.
   - **Import / Export** (`⌘7`) — JSON backup, tidy CSV export/import, and a dedicated **Weekly Spreadsheet CSV** importer matching the Google Sheets template layout.
-- **Menu Bar Companion** — Lightweight menu bar icon with live current-slot label, unlogged indicator dot, prev/next slot steppers, one-click category pills, note autocomplete, and "Same as previous".
+- **Menu Bar Companion** — Lightweight menu bar icon with an unlogged indicator dot, prev/next slot steppers, one-click category pills, note autocomplete, and "Same as previous".
 - **Freeform Notes + Category-Paired Autocomplete** — Suggests past notes with their most-used category; accepting a suggestion automatically assigns its category to uncategorized slots.
 
 ## Keyboard Shortcuts (Week Grid & Day Focus)

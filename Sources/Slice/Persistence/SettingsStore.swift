@@ -42,10 +42,6 @@ final class SettingsStore {
         didSet { defaults.set(weekStartsOnMonday, forKey: Keys.weekStartsOnMonday) }
     }
 
-    var showMenuBarSlotLabel: Bool {
-        didSet { defaults.set(showMenuBarSlotLabel, forKey: Keys.showMenuBarSlotLabel) }
-    }
-
     var showUnloggedDot: Bool {
         didSet { defaults.set(showUnloggedDot, forKey: Keys.showUnloggedDot) }
     }
@@ -55,7 +51,6 @@ final class SettingsStore {
         static let dayStartMinute = "slice.dayStartMinute"
         static let dayEndMinute = "slice.dayEndMinute"
         static let weekStartsOnMonday = "slice.weekStartsOnMonday"
-        static let showMenuBarSlotLabel = "slice.showMenuBarSlotLabel"
         static let showUnloggedDot = "slice.showUnloggedDot"
     }
 
@@ -77,12 +72,6 @@ final class SettingsStore {
         }
 
         self.weekStartsOnMonday = defaults.bool(forKey: Keys.weekStartsOnMonday)
-
-        if defaults.object(forKey: Keys.showMenuBarSlotLabel) != nil {
-            self.showMenuBarSlotLabel = defaults.bool(forKey: Keys.showMenuBarSlotLabel)
-        } else {
-            self.showMenuBarSlotLabel = true
-        }
 
         if defaults.object(forKey: Keys.showUnloggedDot) != nil {
             self.showUnloggedDot = defaults.bool(forKey: Keys.showUnloggedDot)
