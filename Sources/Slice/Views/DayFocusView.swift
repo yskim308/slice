@@ -16,6 +16,8 @@ struct DayFocusView: View {
     @State private var selectedSlots: Set<SlotAddress> = []
     @State private var anchorSlot: SlotAddress?
     @State private var cursorSlot: SlotAddress?
+    @State private var dragStartRow: Int?
+    @State private var dragEndRow: Int?
     @State private var noteText: String = ""
     @State private var showDatePicker = false
 
@@ -363,10 +365,6 @@ struct DayFocusView: View {
                                         .fill(minute % 60 == 0 ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05))
                                         .frame(height: minute % 60 == 0 ? 1 : 0.5)
                                 }
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    handleTap(address: address, rowIdx: idx)
-                                }
                             }
                             .id(minute)
                         }
@@ -443,8 +441,68 @@ struct DayFocusView: View {
                                 .allowsHitTesting(false)
                         }
                     }
+                    // Live drag preview overlay
+                    if let start = dragStartRow, let end = dragEndRow {
+                        let low = min(start, end)
+                        let high = max(start, end)
+                        ForEach(low...high, id: \.self) { rowIdx in
+                            if slots.indices.contains(rowIdx) {
+                                let yTop = yOffset(for: slots[rowIdx])
+                                let yBottom = yOffset(for: slots[rowIdx] + settings.intervalMinutes, isEndBoundary: true)
+                                Rectangle()
+                                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                                    .background(Color.accentColor.opacity(0.10))
+                                    .frame(height: max(1, yBottom - yTop))
+                                    .padding(.leading, timeRailWidth + 16)
+                                    .offset(y: yTop)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                    }
                 }
                 .frame(height: totalTimelineHeight, alignment: .top)
+                .contentShape(Rectangle())
+                .onTapGesture { location in
+                    guard let rowIdx = rowIndex(at: location.y),
+                          slots.indices.contains(rowIdx) else { return }
+                    let address = SlotAddress(dayKey: selectedDay, startMinute: slots[rowIdx])
+                    handleTap(address: address, rowIdx: rowIdx)
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 3, coordinateSpace: .local)
+                        .onChanged { value in
+                            guard let start = dragStartRow ?? rowIndex(at: value.startLocation.y),
+                                  let current = rowIndex(at: value.location.y) else {
+                                return
+                            }
+                            if dragStartRow == nil {
+                                dragStartRow = start
+                            }
+                            if dragEndRow != current {
+                                dragEndRow = current
+                            }
+                        }
+                        .onEnded { value in
+                            if let start = dragStartRow ?? rowIndex(at: value.startLocation.y),
+                               let end = rowIndex(at: value.location.y),
+                               slots.indices.contains(start),
+                               slots.indices.contains(end) {
+                                let low = min(start, end)
+                                let high = max(start, end)
+                                selectedSlots = Set((low...high).map {
+                                    SlotAddress(dayKey: selectedDay, startMinute: slots[$0])
+                                })
+                                anchorSlot = SlotAddress(dayKey: selectedDay, startMinute: slots[start])
+                                cursorSlot = SlotAddress(dayKey: selectedDay, startMinute: slots[end])
+                                if let first = selectedSlots.sorted().first {
+                                    noteText = dominantRecord(for: first)?.note ?? ""
+                                }
+                            }
+                            dragStartRow = nil
+                            dragEndRow = nil
+                            isListFocused = true
+                        }
+                )
             }
             .onAppear {
                 if slots.contains(currentLogicalSlot.startMinute) && selectedDay == currentLogicalSlot.dayKey {
@@ -550,6 +608,21 @@ struct DayFocusView: View {
     }
 
     // MARK: - Selection & Shortcuts
+
+    private func rowIndex(at y: CGFloat) -> Int? {
+        guard !slots.isEmpty else { return nil }
+        var adjustedY = y
+        if hasMidnightBanner {
+            let midTop = CGFloat(1440 - settings.dayStartMinute) * pixelsPerMinute
+            if adjustedY >= midTop + midnightBannerHeight {
+                adjustedY -= midnightBannerHeight
+            } else if adjustedY >= midTop {
+                adjustedY = midTop
+            }
+        }
+        let minuteOffset = adjustedY / pixelsPerMinute
+        return max(0, min(slots.count - 1, Int(minuteOffset / CGFloat(settings.intervalMinutes))))
+    }
 
     private func handleTap(address: SlotAddress, rowIdx: Int) {
         let modifiers = NSEvent.modifierFlags
