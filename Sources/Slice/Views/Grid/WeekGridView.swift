@@ -456,12 +456,11 @@ struct WeekGridView: View {
             assignCategory(matched, to: Array(selectedSlots))
             return .handled
         }
-        let extend = press.modifiers.contains(.shift)
+        if let delta = press.navigationDelta {
+            moveSelection(dDay: delta.dDay, dRow: delta.dRow, extend: press.modifiers.contains(.shift), bundle: bundle)
+            return .handled
+        }
         switch press.key {
-        case .upArrow: moveSelection(dDay: 0, dRow: -1, extend: extend, bundle: bundle); return .handled
-        case .downArrow: moveSelection(dDay: 0, dRow: 1, extend: extend, bundle: bundle); return .handled
-        case .leftArrow: moveSelection(dDay: -1, dRow: 0, extend: extend, bundle: bundle); return .handled
-        case .rightArrow: moveSelection(dDay: 1, dRow: 0, extend: extend, bundle: bundle); return .handled
         case .return:
             if !selectedSlots.isEmpty { isNoteFieldFocused = true; return .handled }
         case .escape:

@@ -323,9 +323,11 @@ struct DayFocusView: View {
             store.upsertSlots(Array(selectedSlots), category: cat, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes, actionName: "Assign Category")
             return .handled
         }
+        if let delta = press.navigationDelta, delta.dRow != 0 {
+            move(delta: delta.dRow, extend: press.modifiers.contains(.shift))
+            return .handled
+        }
         switch press.key {
-        case .upArrow: move(delta: -1, extend: press.modifiers.contains(.shift)); return .handled
-        case .downArrow: move(delta: 1, extend: press.modifiers.contains(.shift)); return .handled
         case .return:
             if !selectedSlots.isEmpty { isNoteFieldFocused = true; return .handled }
         case .escape:

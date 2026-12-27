@@ -105,4 +105,23 @@ extension KeyPress {
         key == .delete || key == .deleteForward
             || characters == "\u{7F}" || characters == "\u{08}" || characters == "\u{F728}"
     }
+
+    /// Maps Arrow keys and vim-style `h/j/k/l` (plus `Shift` to extend) while ignoring Cmd/Option/Control chords.
+    var navigationDelta: (dDay: Int, dRow: Int)? {
+        guard modifiers.subtracting([.shift, .numericPad]).isEmpty else { return nil }
+        switch key {
+        case .leftArrow: return (-1, 0)
+        case .downArrow: return (0, 1)
+        case .upArrow: return (0, -1)
+        case .rightArrow: return (1, 0)
+        default:
+            switch characters.lowercased() {
+            case "h": return (-1, 0)
+            case "j": return (0, 1)
+            case "k": return (0, -1)
+            case "l": return (1, 0)
+            default: return nil
+            }
+        }
+    }
 }

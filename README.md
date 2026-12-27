@@ -26,7 +26,7 @@ A fast, keyboard-first native macOS time-tracking and analytics app built with *
 | Key | Action |
 |---|---|
 | `1`–`9` | Assign matching category to selected slot(s) |
-| Arrow keys | Move selection (`Shift+Arrow` extends selection) |
+| Arrow keys / `h` `j` `k` `l` | Move selection (`Shift` + key extends selection) |
 | `Return` / `e` | Edit note with autocomplete |
 | `⌘D` | Fill Down (copy top selected slot to all selected slots) |
 | `Delete` | Clear selected slot(s) |
