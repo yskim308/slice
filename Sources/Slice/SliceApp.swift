@@ -40,6 +40,31 @@ struct SliceApp: App {
         }
         .modelContainer(modelContainer)
         .defaultSize(width: 1260, height: 800)
+        .commands {
+            CommandGroup(replacing: .undoRedo) {
+                Button(store.undoActionName.map { "Undo \($0)" } ?? "Undo") {
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+                       let textUndo = textView.undoManager,
+                       textUndo.canUndo {
+                        textUndo.undo()
+                    } else {
+                        store.undo()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+
+                Button(store.redoActionName.map { "Redo \($0)" } ?? "Redo") {
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+                       let textUndo = textView.undoManager,
+                       textUndo.canRedo {
+                        textUndo.redo()
+                    } else {
+                        store.redo()
+                    }
+                }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+            }
+        }
 
         Settings {
             SettingsView(settings: settings)

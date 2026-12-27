@@ -7,6 +7,12 @@ import SliceCore
 @Observable
 final class SliceStore {
     let modelContext: ModelContext
+    private var undoStack = SlotUndoStack()
+
+    var canUndo: Bool { undoStack.canUndo }
+    var canRedo: Bool { undoStack.canRedo }
+    var undoActionName: String? { undoStack.undoActionName }
+    var redoActionName: String? { undoStack.redoActionName }
 
     init(modelContext: ModelContext) {
         self.modelContext = modelContext
@@ -73,9 +79,12 @@ final class SliceStore {
         note: String?,
         updateCategory: Bool,
         updateNote: Bool,
-        durationMinutes: Int
+        durationMinutes: Int,
+        onlyAssignCategoryIfMissing: Bool = false,
+        actionName: String = "Edit Slots"
     ) {
         guard !addresses.isEmpty else { return }
+        let uniqueAddresses = Array(Set(addresses))
         let existingAll = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
         var byAddress: [SlotAddress: TimeEntry] = [:]
         byAddress.reserveCapacity(existingAll.count)
@@ -86,18 +95,41 @@ final class SliceStore {
         }
 
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var changes: [SlotChange] = []
 
-        for address in addresses {
-            if let existing = byAddress[address] {
-                if updateCategory {
+        for address in uniqueAddresses {
+            let existing = byAddress[address]
+            let before = existing.map {
+                SlotState(
+                    durationMinutes: $0.durationMinutes,
+                    categoryID: $0.category?.id,
+                    note: $0.note
+                )
+            }
+
+            if let existing {
+                if updateCategory && (!onlyAssignCategoryIfMissing || existing.category == nil) {
                     existing.category = category
                 }
                 if updateNote, let newNote = trimmedNote {
                     existing.note = newNote
                 }
-                existing.updatedAt = Date()
-                if existing.category == nil && existing.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let finalNote = existing.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                let after: SlotState?
+                if existing.category == nil && finalNote.isEmpty {
                     modelContext.delete(existing)
+                    byAddress.removeValue(forKey: address)
+                    after = nil
+                } else {
+                    existing.updatedAt = Date()
+                    after = SlotState(
+                        durationMinutes: existing.durationMinutes,
+                        categoryID: existing.category?.id,
+                        note: existing.note
+                    )
+                }
+                if before != after {
+                    changes.append(SlotChange(address: address, before: before, after: after))
                 }
             } else {
                 let finalCat = updateCategory ? category : nil
@@ -113,26 +145,143 @@ final class SliceStore {
                 )
                 modelContext.insert(entry)
                 byAddress[address] = entry
+                let after = SlotState(
+                    durationMinutes: entry.durationMinutes,
+                    categoryID: entry.category?.id,
+                    note: entry.note
+                )
+                changes.append(SlotChange(address: address, before: nil, after: after))
             }
         }
-        save()
+
+        if !changes.isEmpty {
+            undoStack.record(SlotEditCommand(actionName: actionName, changes: changes))
+            save()
+        }
     }
 
-    func clearSlots(_ addresses: [SlotAddress]) {
+    func clearSlots(_ addresses: [SlotAddress], actionName: String = "Clear Slots") {
         guard !addresses.isEmpty else { return }
         let targetSet = Set(addresses)
         let all = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        var changes: [SlotChange] = []
         for entry in all {
-            if let dk = entry.parsedDayKey,
-               targetSet.contains(SlotAddress(dayKey: dk, startMinute: entry.startMinute)) {
-                modelContext.delete(entry)
+            if let dk = entry.parsedDayKey {
+                let addr = SlotAddress(dayKey: dk, startMinute: entry.startMinute)
+                if targetSet.contains(addr) {
+                    let before = SlotState(
+                        durationMinutes: entry.durationMinutes,
+                        categoryID: entry.category?.id,
+                        note: entry.note
+                    )
+                    modelContext.delete(entry)
+                    changes.append(SlotChange(address: addr, before: before, after: nil))
+                }
             }
+        }
+        if !changes.isEmpty {
+            undoStack.record(SlotEditCommand(actionName: actionName, changes: changes))
+            save()
+        }
+    }
+
+    func updateEntry(
+        _ entry: TimeEntry,
+        category: SliceCategory?,
+        note: String,
+        actionName: String = "Edit Entry"
+    ) {
+        let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let before = SlotState(
+            durationMinutes: entry.durationMinutes,
+            categoryID: entry.category?.id,
+            note: entry.note
+        )
+        let address = entry.parsedDayKey.map { SlotAddress(dayKey: $0, startMinute: entry.startMinute) }
+
+        entry.category = category
+        entry.note = trimmedNote
+        entry.updatedAt = Date()
+
+        let after = SlotState(
+            durationMinutes: entry.durationMinutes,
+            categoryID: entry.category?.id,
+            note: entry.note
+        )
+        if let address, before != after {
+            undoStack.record(SlotEditCommand(
+                actionName: actionName,
+                changes: [SlotChange(address: address, before: before, after: after)]
+            ))
         }
         save()
     }
 
-    func deleteEntry(_ entry: TimeEntry) {
+    func deleteEntry(_ entry: TimeEntry, actionName: String = "Delete Entry") {
+        if let dk = entry.parsedDayKey {
+            let addr = SlotAddress(dayKey: dk, startMinute: entry.startMinute)
+            let before = SlotState(
+                durationMinutes: entry.durationMinutes,
+                categoryID: entry.category?.id,
+                note: entry.note
+            )
+            undoStack.record(SlotEditCommand(
+                actionName: actionName,
+                changes: [SlotChange(address: addr, before: before, after: nil)]
+            ))
+        }
         modelContext.delete(entry)
+        save()
+    }
+
+    func undo() {
+        guard let command = undoStack.popUndo() else { return }
+        applySlotStates(command.changes.map { ($0.address, $0.before) })
+    }
+
+    func redo() {
+        guard let command = undoStack.popRedo() else { return }
+        applySlotStates(command.changes.map { ($0.address, $0.after) })
+    }
+
+    private func applySlotStates(_ updates: [(address: SlotAddress, state: SlotState?)]) {
+        let allCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+        let catByID = Dictionary(uniqueKeysWithValues: allCats.map { ($0.id, $0) })
+
+        let existingAll = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        var byAddress: [SlotAddress: TimeEntry] = [:]
+        byAddress.reserveCapacity(existingAll.count)
+        for entry in existingAll {
+            if let dk = entry.parsedDayKey {
+                byAddress[SlotAddress(dayKey: dk, startMinute: entry.startMinute)] = entry
+            }
+        }
+
+        for (address, state) in updates {
+            if let state {
+                let category = state.categoryID.flatMap { catByID[$0] }
+                if let existing = byAddress[address] {
+                    existing.durationMinutes = state.durationMinutes
+                    existing.category = category
+                    existing.note = state.note
+                    existing.updatedAt = Date()
+                } else {
+                    let entry = TimeEntry(
+                        dayKey: address.dayKey.rawValue,
+                        startMinute: address.startMinute,
+                        durationMinutes: state.durationMinutes,
+                        note: state.note,
+                        category: category,
+                        updatedAt: Date()
+                    )
+                    modelContext.insert(entry)
+                    byAddress[address] = entry
+                }
+            } else if let existing = byAddress[address] {
+                modelContext.delete(existing)
+                byAddress.removeValue(forKey: address)
+            }
+        }
         save()
     }
 
@@ -243,6 +392,7 @@ final class SliceStore {
             let oldCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
             for e in oldEntries { modelContext.delete(e) }
             for c in oldCats { modelContext.delete(c) }
+            undoStack.clear()
             save()
         }
 

@@ -225,6 +225,29 @@ struct WeekGridView: View {
 
             Spacer()
 
+            // Undo / Redo
+            HStack(spacing: 3) {
+                Button {
+                    store.undo()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!store.canUndo)
+                .help(store.undoActionName.map { "Undo \($0) (⌘Z)" } ?? "Undo (⌘Z)")
+
+                Button {
+                    store.redo()
+                } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!store.canRedo)
+                .help(store.redoActionName.map { "Redo \($0) (⇧⌘Z)" } ?? "Redo (⇧⌘Z)")
+            }
+
             // Paint brush mode for rapid dragging
             HStack(spacing: 6) {
                 Toggle(isOn: $paintMode) {
@@ -398,7 +421,8 @@ struct WeekGridView: View {
                                     note: nil,
                                     updateCategory: true,
                                     updateNote: false,
-                                    durationMinutes: settings.intervalMinutes
+                                    durationMinutes: settings.intervalMinutes,
+                                    actionName: "Paint Slots"
                                 )
                             } else {
                                 selectedSlots = rect
@@ -537,7 +561,8 @@ struct WeekGridView: View {
                     note: clip.note,
                     updateCategory: true,
                     updateNote: true,
-                    durationMinutes: settings.intervalMinutes
+                    durationMinutes: settings.intervalMinutes,
+                    actionName: "Paste"
                 )
             }
             .disabled(clipboard == nil)
@@ -597,7 +622,8 @@ struct WeekGridView: View {
                 note: nil,
                 updateCategory: true,
                 updateNote: false,
-                durationMinutes: settings.intervalMinutes
+                durationMinutes: settings.intervalMinutes,
+                actionName: "Paint Slots"
             )
             isGridFocused = true
             return
@@ -654,47 +680,25 @@ struct WeekGridView: View {
             note: nil,
             updateCategory: true,
             updateNote: false,
-            durationMinutes: settings.intervalMinutes
+            durationMinutes: settings.intervalMinutes,
+            actionName: "Assign Category"
         )
     }
 
     private func applyNote(_ text: String, suggestedCategoryID: UUID?, to targets: [SlotAddress]) {
-        let lookup = entryLookup
-        // If user accepted a note autocomplete suggestion and any target lacks a category, pair it automatically.
-        if let catID = suggestedCategoryID,
-           let matchedCat = categories.first(where: { $0.id == catID }) {
-            let uncategorizedTargets = targets.filter { lookup[$0]?.category == nil }
-            let categorizedTargets = targets.filter { lookup[$0]?.category != nil }
-            if !uncategorizedTargets.isEmpty {
-                store.upsertSlots(
-                    uncategorizedTargets,
-                    category: matchedCat,
-                    note: text,
-                    updateCategory: true,
-                    updateNote: true,
-                    durationMinutes: settings.intervalMinutes
-                )
-            }
-            if !categorizedTargets.isEmpty {
-                store.upsertSlots(
-                    categorizedTargets,
-                    category: nil,
-                    note: text,
-                    updateCategory: false,
-                    updateNote: true,
-                    durationMinutes: settings.intervalMinutes
-                )
-            }
-        } else {
-            store.upsertSlots(
-                targets,
-                category: nil,
-                note: text,
-                updateCategory: false,
-                updateNote: true,
-                durationMinutes: settings.intervalMinutes
-            )
+        let matchedCat = suggestedCategoryID.flatMap { catID in
+            categories.first(where: { $0.id == catID })
         }
+        store.upsertSlots(
+            targets,
+            category: matchedCat,
+            note: text,
+            updateCategory: matchedCat != nil,
+            updateNote: true,
+            durationMinutes: settings.intervalMinutes,
+            onlyAssignCategoryIfMissing: matchedCat != nil,
+            actionName: "Edit Note"
+        )
         isNoteFieldFocused = false
         isGridFocused = true
     }
@@ -709,7 +713,8 @@ struct WeekGridView: View {
             note: source?.note ?? "",
             updateCategory: true,
             updateNote: true,
-            durationMinutes: settings.intervalMinutes
+            durationMinutes: settings.intervalMinutes,
+            actionName: "Fill Down"
         )
     }
 

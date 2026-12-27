@@ -101,7 +101,8 @@ struct DayFocusView: View {
                                     note: nil,
                                     updateCategory: true,
                                     updateNote: false,
-                                    durationMinutes: settings.intervalMinutes
+                                    durationMinutes: settings.intervalMinutes,
+                                    actionName: "Assign Category"
                                 )
                             },
                             onApplyNote: { text, suggestedCatID in
@@ -195,6 +196,28 @@ struct DayFocusView: View {
 
             Spacer()
 
+            HStack(spacing: 3) {
+                Button {
+                    store.undo()
+                } label: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!store.canUndo)
+                .help(store.undoActionName.map { "Undo \($0) (⌘Z)" } ?? "Undo (⌘Z)")
+
+                Button {
+                    store.redo()
+                } label: {
+                    Image(systemName: "arrow.uturn.forward")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(!store.canRedo)
+                .help(store.redoActionName.map { "Redo \($0) (⇧⌘Z)" } ?? "Redo (⇧⌘Z)")
+            }
+
             Text("\(TimeSlotMath.formatDuration(minutes: dailyReport.totalMinutes)) logged")
                 .font(.caption.weight(.medium).monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -261,7 +284,8 @@ struct DayFocusView: View {
                                                 note: nil,
                                                 updateCategory: true,
                                                 updateNote: false,
-                                                durationMinutes: settings.intervalMinutes
+                                                durationMinutes: settings.intervalMinutes,
+                                                actionName: "Assign Category"
                                             )
                                         } label: {
                                             Text(cat.shortcutKey.map { "\($0) · \(cat.name)" } ?? cat.name)
@@ -487,20 +511,19 @@ struct DayFocusView: View {
 
     private func applyNote(_ text: String, suggestedCategoryID: UUID?) {
         let targets = Array(selectedSlots)
-        let lookup = dayEntryLookup
-        if let catID = suggestedCategoryID,
-           let cat = categories.first(where: { $0.id == catID }) {
-            let withoutCat = targets.filter { lookup[$0.startMinute]?.category == nil }
-            let withCat = targets.filter { lookup[$0.startMinute]?.category != nil }
-            if !withoutCat.isEmpty {
-                store.upsertSlots(withoutCat, category: cat, note: text, updateCategory: true, updateNote: true, durationMinutes: settings.intervalMinutes)
-            }
-            if !withCat.isEmpty {
-                store.upsertSlots(withCat, category: nil, note: text, updateCategory: false, updateNote: true, durationMinutes: settings.intervalMinutes)
-            }
-        } else {
-            store.upsertSlots(targets, category: nil, note: text, updateCategory: false, updateNote: true, durationMinutes: settings.intervalMinutes)
+        let matchedCat = suggestedCategoryID.flatMap { catID in
+            categories.first(where: { $0.id == catID })
         }
+        store.upsertSlots(
+            targets,
+            category: matchedCat,
+            note: text,
+            updateCategory: matchedCat != nil,
+            updateNote: true,
+            durationMinutes: settings.intervalMinutes,
+            onlyAssignCategoryIfMissing: matchedCat != nil,
+            actionName: "Edit Note"
+        )
         isNoteFieldFocused = false
         isListFocused = true
     }
@@ -509,7 +532,7 @@ struct DayFocusView: View {
         let sorted = selectedSlots.sorted()
         guard let first = sorted.first, sorted.count > 1 else { return }
         let src = dayEntryLookup[first.startMinute]
-        store.upsertSlots(Array(sorted.dropFirst()), category: src?.category, note: src?.note ?? "", updateCategory: true, updateNote: true, durationMinutes: settings.intervalMinutes)
+        store.upsertSlots(Array(sorted.dropFirst()), category: src?.category, note: src?.note ?? "", updateCategory: true, updateNote: true, durationMinutes: settings.intervalMinutes, actionName: "Fill Down")
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
@@ -520,7 +543,7 @@ struct DayFocusView: View {
            ("1"..."9").contains(ch),
            let cat = activeCategories.first(where: { $0.shortcutKey == String(ch) }),
            !selectedSlots.isEmpty {
-            store.upsertSlots(Array(selectedSlots), category: cat, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes)
+            store.upsertSlots(Array(selectedSlots), category: cat, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes, actionName: "Assign Category")
             return .handled
         }
         switch press.key {

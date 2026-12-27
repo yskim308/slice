@@ -110,11 +110,12 @@ struct LogTableView: View {
                         Divider()
                     }
                     Button("Delete", role: .destructive) {
-                        for id in ids {
-                            if let entry = entries.first(where: { $0.id == id }) {
-                                store.deleteEntry(entry)
-                            }
+                        let addresses = ids.compactMap { id -> SlotAddress? in
+                            guard let entry = entries.first(where: { $0.id == id }),
+                                  let dk = entry.parsedDayKey else { return nil }
+                            return SlotAddress(dayKey: dk, startMinute: entry.startMinute)
                         }
+                        store.clearSlots(addresses, actionName: addresses.count == 1 ? "Delete Entry" : "Delete Entries")
                         selection.removeAll()
                     }
                 } primaryAction: { ids in
@@ -130,10 +131,7 @@ struct LogTableView: View {
                 entry: entry,
                 categories: categories.filter { !$0.isArchived || $0.id == entry.category?.id }
             ) { newCategory, newNote in
-                entry.category = newCategory
-                entry.note = newNote.trimmingCharacters(in: .whitespacesAndNewlines)
-                entry.updatedAt = Date()
-                store.save()
+                store.updateEntry(entry, category: newCategory, note: newNote)
             }
         }
     }
