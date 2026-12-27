@@ -1,0 +1,400 @@
+import Foundation
+import Observation
+import SwiftData
+import SliceCore
+
+@MainActor
+@Observable
+final class SliceStore {
+    let modelContext: ModelContext
+
+    init(modelContext: ModelContext) {
+        self.modelContext = modelContext
+    }
+
+    func seedDefaultCategoriesIfNeeded() {
+        let descriptor = FetchDescriptor<SliceCategory>()
+        let existingCount = (try? modelContext.fetchCount(descriptor)) ?? 0
+        guard existingCount == 0 else { return }
+
+        let defaults: [(name: String, hex: String, key: String, examples: String)] = [
+            ("Good", "#BBF7D0", "1", "work, atcoder, oss, read (kr), piano, journal, clean"),
+            ("Bad", "#FECACA", "2", "rot, mindless scrolling, youtube"),
+            ("Neutral", "#BFDBFE", "3", "lunch, coffee run, errands, rest, shower"),
+            ("Social", "#FFE599", "4", "out with friends, call sammi, dinner w/ fam")
+        ]
+
+        for (idx, item) in defaults.enumerated() {
+            let cat = SliceCategory(
+                name: item.name,
+                colorHex: item.hex,
+                sortOrder: idx,
+                shortcutKey: item.key,
+                examples: item.examples
+            )
+            modelContext.insert(cat)
+        }
+        save()
+    }
+
+    func save() {
+        do {
+            try modelContext.save()
+        } catch {
+            print("[SliceStore] Save error: \(error)")
+        }
+    }
+
+    // MARK: - Snapshots
+
+    static func snapshots(
+        categories: [SliceCategory],
+        entries: [TimeEntry]
+    ) -> (categories: [CategorySnapshot], entries: [EntrySnapshot]) {
+        let catSnaps = categories.map(\.snapshot)
+        let entrySnaps = entries.compactMap(\.snapshot)
+        return (catSnaps, entrySnaps)
+    }
+
+    // MARK: - Entry CRUD
+
+    func fetchEntry(at address: SlotAddress) -> TimeEntry? {
+        let dk = address.dayKey.rawValue
+        let sm = address.startMinute
+        let descriptor = FetchDescriptor<TimeEntry>(
+            predicate: #Predicate { $0.dayKey == dk && $0.startMinute == sm }
+        )
+        return (try? modelContext.fetch(descriptor))?.first
+    }
+
+    func upsertSlots(
+        _ addresses: [SlotAddress],
+        category: SliceCategory?,
+        note: String?,
+        updateCategory: Bool,
+        updateNote: Bool,
+        durationMinutes: Int
+    ) {
+        guard !addresses.isEmpty else { return }
+        let existingAll = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        var byAddress: [SlotAddress: TimeEntry] = [:]
+        byAddress.reserveCapacity(existingAll.count)
+        for entry in existingAll {
+            if let dk = entry.parsedDayKey {
+                byAddress[SlotAddress(dayKey: dk, startMinute: entry.startMinute)] = entry
+            }
+        }
+
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        for address in addresses {
+            if let existing = byAddress[address] {
+                if updateCategory {
+                    existing.category = category
+                }
+                if updateNote, let newNote = trimmedNote {
+                    existing.note = newNote
+                }
+                existing.updatedAt = Date()
+                if existing.category == nil && existing.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    modelContext.delete(existing)
+                }
+            } else {
+                let finalCat = updateCategory ? category : nil
+                let finalNote = (updateNote ? trimmedNote : nil) ?? ""
+                guard finalCat != nil || !finalNote.isEmpty else { continue }
+                let entry = TimeEntry(
+                    dayKey: address.dayKey.rawValue,
+                    startMinute: address.startMinute,
+                    durationMinutes: durationMinutes,
+                    note: finalNote,
+                    category: finalCat,
+                    updatedAt: Date()
+                )
+                modelContext.insert(entry)
+                byAddress[address] = entry
+            }
+        }
+        save()
+    }
+
+    func clearSlots(_ addresses: [SlotAddress]) {
+        guard !addresses.isEmpty else { return }
+        let targetSet = Set(addresses)
+        let all = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        for entry in all {
+            if let dk = entry.parsedDayKey,
+               targetSet.contains(SlotAddress(dayKey: dk, startMinute: entry.startMinute)) {
+                modelContext.delete(entry)
+            }
+        }
+        save()
+    }
+
+    func deleteEntry(_ entry: TimeEntry) {
+        modelContext.delete(entry)
+        save()
+    }
+
+    // MARK: - Category CRUD
+
+    func addCategory(
+        name: String,
+        colorHex: String,
+        shortcutKey: String?,
+        examples: String
+    ) -> SliceCategory {
+        let all = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+        let nextOrder = (all.map(\.sortOrder).max() ?? -1) + 1
+        let normalizedKey = sanitizeShortcut(shortcutKey)
+        if let key = normalizedKey {
+            clearShortcut(key, in: all)
+        }
+        let category = SliceCategory(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            colorHex: colorHex,
+            sortOrder: nextOrder,
+            shortcutKey: normalizedKey,
+            examples: examples.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        modelContext.insert(category)
+        save()
+        return category
+    }
+
+    func updateCategory(
+        _ category: SliceCategory,
+        name: String,
+        colorHex: String,
+        shortcutKey: String?,
+        examples: String
+    ) {
+        let all = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+        let normalizedKey = sanitizeShortcut(shortcutKey)
+        if let key = normalizedKey {
+            for other in all where other.id != category.id && other.shortcutKey == key {
+                other.shortcutKey = nil
+            }
+        }
+        category.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        category.colorHex = colorHex
+        category.shortcutKey = normalizedKey
+        category.examples = examples.trimmingCharacters(in: .whitespacesAndNewlines)
+        save()
+    }
+
+    func moveCategory(_ category: SliceCategory, direction: Int, allSorted: [SliceCategory]) {
+        guard let idx = allSorted.firstIndex(where: { $0.id == category.id }) else { return }
+        let target = idx + direction
+        guard allSorted.indices.contains(target) else { return }
+        var list = allSorted
+        list.swapAt(idx, target)
+        for (i, item) in list.enumerated() {
+            item.sortOrder = i
+        }
+        save()
+    }
+
+    func toggleArchive(_ category: SliceCategory) {
+        category.isArchived.toggle()
+        if category.isArchived {
+            category.shortcutKey = nil
+        }
+        save()
+    }
+
+    func deleteCategory(_ category: SliceCategory) {
+        modelContext.delete(category)
+        save()
+    }
+
+    // MARK: - Saved Filters
+
+    func saveFilter(name: String, filter: AnalyticsFilter, preset: DateRangePreset) {
+        let all = (try? modelContext.fetch(FetchDescriptor<SavedFilter>())) ?? []
+        let nextOrder = (all.map(\.sortOrder).max() ?? -1) + 1
+        let saved = SavedFilter(
+            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+            datePresetRaw: preset.rawValue,
+            customStartDayKey: filter.startDay.rawValue,
+            customEndDayKey: filter.endDay.rawValue,
+            timeStartMinute: filter.timeStartMinute,
+            timeEndMinute: filter.timeEndMinute,
+            weekdaysMask: AnalyticsFilter.encodeWeekdaysMask(filter.allowedWeekdays),
+            noteQuery: filter.noteQuery,
+            selectedCategoryIDsCSV: filter.selectedCategoryIDs.map(\.uuidString).joined(separator: ","),
+            sortOrder: nextOrder
+        )
+        modelContext.insert(saved)
+        save()
+    }
+
+    func deleteSavedFilter(_ filter: SavedFilter) {
+        modelContext.delete(filter)
+        save()
+    }
+
+    // MARK: - Import
+
+    @discardableResult
+    func importBackup(_ payload: BackupPayload, replaceExisting: Bool) -> (categories: Int, entries: Int) {
+        if replaceExisting {
+            let oldEntries = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+            let oldCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+            for e in oldEntries { modelContext.delete(e) }
+            for c in oldCats { modelContext.delete(c) }
+            save()
+        }
+
+        let currentCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+        var catByID: [UUID: SliceCategory] = Dictionary(uniqueKeysWithValues: currentCats.map { ($0.id, $0) })
+        var catByName: [String: SliceCategory] = [:]
+        for c in currentCats {
+            catByName[c.name.lowercased()] = c
+        }
+
+        var importedCats = 0
+        for snap in payload.categories {
+            if let existing = catByID[snap.id] {
+                existing.name = snap.name
+                existing.colorHex = snap.colorHex
+                existing.sortOrder = snap.sortOrder
+                existing.shortcutKey = snap.shortcutKey
+                existing.examples = snap.examples
+                existing.isArchived = snap.isArchived
+            } else if let existingByName = catByName[snap.name.lowercased()] {
+                catByID[snap.id] = existingByName
+            } else {
+                let model = SliceCategory(
+                    id: snap.id,
+                    name: snap.name,
+                    colorHex: snap.colorHex,
+                    sortOrder: snap.sortOrder,
+                    shortcutKey: snap.shortcutKey,
+                    examples: snap.examples,
+                    isArchived: snap.isArchived
+                )
+                modelContext.insert(model)
+                catByID[snap.id] = model
+                catByName[snap.name.lowercased()] = model
+                importedCats += 1
+            }
+        }
+
+        let existingEntries = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        var entryByAddress: [SlotAddress: TimeEntry] = [:]
+        for e in existingEntries {
+            if let dk = e.parsedDayKey {
+                entryByAddress[SlotAddress(dayKey: dk, startMinute: e.startMinute)] = e
+            }
+        }
+
+        var importedEntries = 0
+        for snap in payload.entries {
+            let category = snap.categoryID.flatMap { catByID[$0] }
+            if let existing = entryByAddress[snap.address] {
+                existing.durationMinutes = snap.durationMinutes
+                existing.category = category
+                existing.note = snap.note
+                existing.updatedAt = snap.updatedAt
+            } else {
+                let model = TimeEntry(
+                    id: snap.id,
+                    dayKey: snap.dayKey.rawValue,
+                    startMinute: snap.startMinute,
+                    durationMinutes: snap.durationMinutes,
+                    note: snap.note,
+                    category: category,
+                    updatedAt: snap.updatedAt
+                )
+                modelContext.insert(model)
+                entryByAddress[snap.address] = model
+            }
+            importedEntries += 1
+        }
+        save()
+        return (importedCats, importedEntries)
+    }
+
+    @discardableResult
+    func importRows(_ rows: [ImportedEntryRow]) -> (createdCategories: Int, importedEntries: Int) {
+        let currentCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
+        var catByName: [String: SliceCategory] = [:]
+        for c in currentCats {
+            catByName[c.name.lowercased()] = c
+        }
+        var nextSortOrder = (currentCats.map(\.sortOrder).max() ?? -1) + 1
+        var createdCats = 0
+
+        func resolveCategory(named raw: String) -> SliceCategory? {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            let key = trimmed.lowercased()
+            if let existing = catByName[key] {
+                return existing
+            }
+            let color = RGBAColor.pastelPresets[nextSortOrder % RGBAColor.pastelPresets.count]
+            let newCat = SliceCategory(
+                name: trimmed,
+                colorHex: color,
+                sortOrder: nextSortOrder,
+                shortcutKey: nextSortOrder < 9 ? String(nextSortOrder + 1) : nil
+            )
+            nextSortOrder += 1
+            createdCats += 1
+            modelContext.insert(newCat)
+            catByName[key] = newCat
+            return newCat
+        }
+
+        let existingEntries = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        var entryByAddress: [SlotAddress: TimeEntry] = [:]
+        for e in existingEntries {
+            if let dk = e.parsedDayKey {
+                entryByAddress[SlotAddress(dayKey: dk, startMinute: e.startMinute)] = e
+            }
+        }
+
+        for row in rows {
+            let cat = resolveCategory(named: row.categoryName)
+            let addr = SlotAddress(dayKey: row.dayKey, startMinute: row.startMinute)
+            if let existing = entryByAddress[addr] {
+                existing.category = cat
+                existing.note = row.note
+                existing.durationMinutes = row.durationMinutes
+                existing.updatedAt = Date()
+            } else {
+                let model = TimeEntry(
+                    dayKey: row.dayKey.rawValue,
+                    startMinute: row.startMinute,
+                    durationMinutes: row.durationMinutes,
+                    note: row.note,
+                    category: cat,
+                    updatedAt: Date()
+                )
+                modelContext.insert(model)
+                entryByAddress[addr] = model
+            }
+        }
+        save()
+        return (createdCats, rows.count)
+    }
+
+    // MARK: - Helpers
+
+    private func sanitizeShortcut(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              trimmed.count == 1,
+              let ch = trimmed.first,
+              ("1"..."9").contains(ch) else {
+            return nil
+        }
+        return String(ch)
+    }
+
+    private func clearShortcut(_ key: String, in list: [SliceCategory]) {
+        for item in list where item.shortcutKey == key {
+            item.shortcutKey = nil
+        }
+    }
+}
