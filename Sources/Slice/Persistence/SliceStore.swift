@@ -26,11 +26,11 @@ final class SliceStore {
         let existingCount = (try? modelContext.fetchCount(descriptor)) ?? 0
         guard existingCount == 0 else { return }
 
-        let defaults: [(name: String, hex: String, key: String, examples: String)] = [
-            ("Good", "#BBF7D0", "1", "work, atcoder, oss, read (kr), piano, journal, clean"),
-            ("Bad", "#FECACA", "2", "rot, mindless scrolling, youtube"),
-            ("Neutral", "#BFDBFE", "3", "lunch, coffee run, errands, rest, shower"),
-            ("Social", "#FFE599", "4", "out with friends, call sammi, dinner w/ fam")
+        let defaults: [(name: String, hex: String, key: String)] = [
+            ("Good", "#BBF7D0", "1"),
+            ("Bad", "#FECACA", "2"),
+            ("Neutral", "#BFDBFE", "3"),
+            ("Social", "#FFE599", "4")
         ]
 
         for (idx, item) in defaults.enumerated() {
@@ -39,7 +39,7 @@ final class SliceStore {
                 colorHex: item.hex,
                 sortOrder: idx,
                 shortcutKey: item.key,
-                examples: item.examples
+                examples: ""
             )
             modelContext.insert(cat)
         }
@@ -307,7 +307,7 @@ final class SliceStore {
         name: String,
         colorHex: String,
         shortcutKey: String?,
-        examples: String
+        examples: String = ""
     ) -> SliceCategory {
         let all = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
         let nextOrder = (all.map(\.sortOrder).max() ?? -1) + 1
@@ -332,7 +332,7 @@ final class SliceStore {
         name: String,
         colorHex: String,
         shortcutKey: String?,
-        examples: String
+        examples: String = ""
     ) {
         let all = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
         let normalizedKey = sanitizeShortcut(shortcutKey)

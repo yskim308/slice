@@ -105,13 +105,13 @@ struct CategoriesView: View {
             .padding(24)
         }
         .sheet(isPresented: $showingNewSheet) {
-            CategoryEditorSheet(existing: nil) { name, hex, key, examples in
-                _ = store.addCategory(name: name, colorHex: hex, shortcutKey: key, examples: examples)
+            CategoryEditorSheet(existing: nil) { name, hex, key in
+                _ = store.addCategory(name: name, colorHex: hex, shortcutKey: key)
             }
         }
         .sheet(item: $editingCategory) { category in
-            CategoryEditorSheet(existing: category) { name, hex, key, examples in
-                store.updateCategory(category, name: name, colorHex: hex, shortcutKey: key, examples: examples)
+            CategoryEditorSheet(existing: category) { name, hex, key in
+                store.updateCategory(category, name: name, colorHex: hex, shortcutKey: key)
             }
         }
         .alert("Delete Category?", isPresented: Binding(
@@ -149,22 +149,10 @@ struct CategoriesView: View {
             )
             .frame(minWidth: 130, alignment: .leading)
 
-            VStack(alignment: .leading, spacing: 2) {
-                if !category.examples.isEmpty {
-                    Text(category.examples)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text("No example activities")
-                        .font(.subheadline)
-                        .foregroundStyle(.tertiary)
-                }
-                Text("\(category.colorHex.uppercased()) · \(count) slots · \(TimeSlotMath.formatDuration(minutes: mins))")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .monospacedDigit()
-            }
+            Text("\(category.colorHex.uppercased()) · \(count) slots · \(TimeSlotMath.formatDuration(minutes: mins))")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
 
             Spacer()
 
@@ -225,7 +213,7 @@ struct CategoriesView: View {
 
 private struct CategoryEditorSheet: View {
     let existing: SliceCategory?
-    let onSave: (String, String, String?, String) -> Void
+    let onSave: (String, String, String?) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -233,9 +221,8 @@ private struct CategoryEditorSheet: View {
     @State private var colorHex: String
     @State private var pickedColor: Color
     @State private var shortcutKey: String
-    @State private var examples: String
 
-    init(existing: SliceCategory?, onSave: @escaping (String, String, String?, String) -> Void) {
+    init(existing: SliceCategory?, onSave: @escaping (String, String, String?) -> Void) {
         self.existing = existing
         self.onSave = onSave
         let initialHex = existing?.colorHex ?? RGBAColor.pastelPresets[4]
@@ -243,7 +230,6 @@ private struct CategoryEditorSheet: View {
         _colorHex = State(initialValue: initialHex)
         _pickedColor = State(initialValue: Color(hex: initialHex))
         _shortcutKey = State(initialValue: existing?.shortcutKey ?? "")
-        _examples = State(initialValue: existing?.examples ?? "")
     }
 
     var body: some View {
@@ -314,8 +300,6 @@ private struct CategoryEditorSheet: View {
                         Text("\(num)").tag(String(num))
                     }
                 }
-
-                TextField("Example activities (comma-separated)", text: $examples)
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
@@ -325,7 +309,7 @@ private struct CategoryEditorSheet: View {
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button("Save") {
-                    onSave(name, colorHex, shortcutKey.isEmpty ? nil : shortcutKey, examples)
+                    onSave(name, colorHex, shortcutKey.isEmpty ? nil : shortcutKey)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)
