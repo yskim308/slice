@@ -9,6 +9,9 @@ final class SliceStore {
     let modelContext: ModelContext
     private var undoStack = SlotUndoStack()
 
+    /// Incremented on every persisted save so lightweight observers (like the menu bar label) can refresh without holding full-table `@Query`s.
+    private(set) var revision: Int = 0
+
     var canUndo: Bool { undoStack.canUndo }
     var canRedo: Bool { undoStack.canRedo }
     var undoActionName: String? { undoStack.undoActionName }
@@ -46,6 +49,7 @@ final class SliceStore {
     func save() {
         do {
             try modelContext.save()
+            revision &+= 1
         } catch {
             print("[SliceStore] Save error: \(error)")
         }
@@ -73,6 +77,32 @@ final class SliceStore {
         return (try? modelContext.fetch(descriptor))?.first
     }
 
+    func hasEntry(at address: SlotAddress) -> Bool {
+        let dk = address.dayKey.rawValue
+        let sm = address.startMinute
+        let descriptor = FetchDescriptor<TimeEntry>(
+            predicate: #Predicate { $0.dayKey == dk && $0.startMinute == sm }
+        )
+        return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 0
+    }
+
+    /// Fetches only entries belonging to the specified `dayKey` strings.
+    func fetchEntries(forDayKeys dayKeys: Set<String>) -> [SlotAddress: TimeEntry] {
+        var byAddress: [SlotAddress: TimeEntry] = [:]
+        for dk in dayKeys {
+            let descriptor = FetchDescriptor<TimeEntry>(
+                predicate: #Predicate { $0.dayKey == dk }
+            )
+            let dayEntries = (try? modelContext.fetch(descriptor)) ?? []
+            if let parsed = DayKey(rawValue: dk) {
+                for entry in dayEntries {
+                    byAddress[SlotAddress(dayKey: parsed, startMinute: entry.startMinute)] = entry
+                }
+            }
+        }
+        return byAddress
+    }
+
     func upsertSlots(
         _ addresses: [SlotAddress],
         category: SliceCategory?,
@@ -85,14 +115,8 @@ final class SliceStore {
     ) {
         guard !addresses.isEmpty else { return }
         let uniqueAddresses = Array(Set(addresses))
-        let existingAll = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
-        var byAddress: [SlotAddress: TimeEntry] = [:]
-        byAddress.reserveCapacity(existingAll.count)
-        for entry in existingAll {
-            if let dk = entry.parsedDayKey {
-                byAddress[SlotAddress(dayKey: dk, startMinute: entry.startMinute)] = entry
-            }
-        }
+        let dayKeys = Set(uniqueAddresses.map(\.dayKey.rawValue))
+        var byAddress = fetchEntries(forDayKeys: dayKeys)
 
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var changes: [SlotChange] = []
@@ -163,20 +187,18 @@ final class SliceStore {
     func clearSlots(_ addresses: [SlotAddress], actionName: String = "Clear Slots") {
         guard !addresses.isEmpty else { return }
         let targetSet = Set(addresses)
-        let all = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
+        let dayKeys = Set(targetSet.map(\.dayKey.rawValue))
+        let byAddress = fetchEntries(forDayKeys: dayKeys)
         var changes: [SlotChange] = []
-        for entry in all {
-            if let dk = entry.parsedDayKey {
-                let addr = SlotAddress(dayKey: dk, startMinute: entry.startMinute)
-                if targetSet.contains(addr) {
-                    let before = SlotState(
-                        durationMinutes: entry.durationMinutes,
-                        categoryID: entry.category?.id,
-                        note: entry.note
-                    )
-                    modelContext.delete(entry)
-                    changes.append(SlotChange(address: addr, before: before, after: nil))
-                }
+        for addr in targetSet {
+            if let entry = byAddress[addr] {
+                let before = SlotState(
+                    durationMinutes: entry.durationMinutes,
+                    categoryID: entry.category?.id,
+                    note: entry.note
+                )
+                modelContext.delete(entry)
+                changes.append(SlotChange(address: addr, before: before, after: nil))
             }
         }
         if !changes.isEmpty {
@@ -248,14 +270,8 @@ final class SliceStore {
         let allCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
         let catByID = Dictionary(uniqueKeysWithValues: allCats.map { ($0.id, $0) })
 
-        let existingAll = (try? modelContext.fetch(FetchDescriptor<TimeEntry>())) ?? []
-        var byAddress: [SlotAddress: TimeEntry] = [:]
-        byAddress.reserveCapacity(existingAll.count)
-        for entry in existingAll {
-            if let dk = entry.parsedDayKey {
-                byAddress[SlotAddress(dayKey: dk, startMinute: entry.startMinute)] = entry
-            }
-        }
+        let dayKeys = Set(updates.map { $0.address.dayKey.rawValue })
+        var byAddress = fetchEntries(forDayKeys: dayKeys)
 
         for (address, state) in updates {
             if let state {

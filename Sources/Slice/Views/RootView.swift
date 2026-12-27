@@ -39,36 +39,12 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 
 struct RootView: View {
     @Environment(SettingsStore.self) private var settings
-    @Query(sort: \SliceCategory.sortOrder) private var categories: [SliceCategory]
-    @Query private var entries: [TimeEntry]
 
     @State private var selectedSection: SidebarSection = .weekGrid
     @State private var selectedDay: DayKey = .today()
 
     private var todayLogicalDay: DayKey {
         settings.currentLogicalSlot().dayKey
-    }
-
-    private var todayEntries: [TimeEntry] {
-        let key = todayLogicalDay.rawValue
-        return entries.filter { $0.dayKey == key }
-    }
-
-    private var todayMinutes: Int {
-        todayEntries.reduce(0) { $0 + $1.durationMinutes }
-    }
-
-    private var todayBreakdown: [(colorHex: String, minutes: Int)] {
-        var map: [UUID: Int] = [:]
-        for entry in todayEntries {
-            if let cid = entry.category?.id {
-                map[cid, default: 0] += entry.durationMinutes
-            }
-        }
-        return categories.compactMap { cat in
-            guard let m = map[cat.id], m > 0 else { return nil }
-            return (cat.colorHex, m)
-        }
     }
 
     var body: some View {
@@ -90,7 +66,7 @@ struct RootView: View {
             }
             .listStyle(.sidebar)
             .safeAreaInset(edge: .bottom) {
-                todaySummaryCard
+                TodaySummaryCard(todayDay: todayLogicalDay)
             }
             .navigationSplitViewColumnWidth(min: 195, ideal: 215, max: 250)
         } detail: {
@@ -155,7 +131,38 @@ struct RootView: View {
         )
     }
 
-    private var todaySummaryCard: some View {
+}
+
+private struct TodaySummaryCard: View {
+    let todayDay: DayKey
+
+    @Query(sort: \SliceCategory.sortOrder) private var categories: [SliceCategory]
+    @Query private var todayEntries: [TimeEntry]
+
+    init(todayDay: DayKey) {
+        self.todayDay = todayDay
+        let key = todayDay.rawValue
+        _todayEntries = Query(filter: #Predicate<TimeEntry> { $0.dayKey == key })
+    }
+
+    private var todayMinutes: Int {
+        todayEntries.reduce(0) { $0 + $1.durationMinutes }
+    }
+
+    private var todayBreakdown: [(colorHex: String, minutes: Int)] {
+        var map: [UUID: Int] = [:]
+        for entry in todayEntries {
+            if let cid = entry.category?.id {
+                map[cid, default: 0] += entry.durationMinutes
+            }
+        }
+        return categories.compactMap { cat in
+            guard let m = map[cat.id], m > 0 else { return nil }
+            return (cat.colorHex, m)
+        }
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Today")
@@ -184,7 +191,7 @@ struct RootView: View {
             .frame(height: 8)
             .clipShape(RoundedRectangle(cornerRadius: 4))
 
-            Text(todayLogicalDay.formattedMedium)
+            Text(todayDay.formattedMedium)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }

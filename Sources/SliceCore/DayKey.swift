@@ -21,24 +21,33 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
         self.day = day
     }
 
+    /// Pure-integer Gregorian validation — zero `Calendar` allocations.
     public init?(rawValue: String) {
-        let parts = rawValue.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "-")
+        let utf8 = rawValue.utf8
+        // Fast path for exact "YYYY-MM-DD" (length 10, no surrounding whitespace).
+        if utf8.count == 10 {
+            let bytes = Array(utf8)
+            if bytes[4] == 45 && bytes[7] == 45,
+               let y = DayKey.parseDigits(bytes[0], bytes[1], bytes[2], bytes[3]),
+               let m = DayKey.parseTwoDigits(bytes[5], bytes[6]),
+               let d = DayKey.parseTwoDigits(bytes[8], bytes[9]),
+               (1...12).contains(m),
+               d >= 1 && d <= DayKey.daysInMonth(year: y, month: m) {
+                self.year = y
+                self.month = m
+                self.day = d
+                return
+            }
+        }
+
+        let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = trimmed.split(separator: "-")
         guard parts.count == 3,
               let y = Int(parts[0]),
               let m = Int(parts[1]),
               let d = Int(parts[2]),
               (1...12).contains(m),
-              (1...31).contains(d) else {
-            return nil
-        }
-        var comps = DateComponents()
-        comps.year = y
-        comps.month = m
-        comps.day = d
-        let cal = DayKey.gregorianCalendar
-        guard let date = cal.date(from: comps) else { return nil }
-        let normalized = cal.dateComponents([.year, .month, .day], from: date)
-        guard normalized.year == y, normalized.month == m, normalized.day == d else {
+              d >= 1 && d <= DayKey.daysInMonth(year: y, month: m) else {
             return nil
         }
         self.year = y
@@ -101,35 +110,27 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
         return cal.dateComponents([.day], from: a, to: b).day ?? 0
     }
 
-    /// 1 = Sunday, 2 = Monday, ..., 7 = Saturday.
+    /// 1 = Sunday, 2 = Monday, ..., 7 = Saturday (Tomohiko Sakamoto's algorithm).
     public var weekday: Int {
-        DayKey.gregorianCalendar.component(.weekday, from: toDate(calendar: DayKey.gregorianCalendar))
+        let offsets = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+        var y = year
+        if month < 3 {
+            y -= 1
+        }
+        let dow0 = (y + y / 4 - y / 100 + y / 400 + offsets[month - 1] + day) % 7
+        return ((dow0 + 7) % 7) + 1
     }
 
     public var weekdayShort: String {
-        switch weekday {
-        case 1: return "Sun"
-        case 2: return "Mon"
-        case 3: return "Tue"
-        case 4: return "Wed"
-        case 5: return "Thu"
-        case 6: return "Fri"
-        case 7: return "Sat"
-        default: return "?"
-        }
+        DayKey.weekdayShortNames[weekday]
+    }
+
+    public var weekdayLong: String {
+        DayKey.weekdayLongNames[weekday]
     }
 
     public var weekdayInitial: String {
-        switch weekday {
-        case 1: return "S"
-        case 2: return "M"
-        case 3: return "T"
-        case 4: return "W"
-        case 5: return "T"
-        case 6: return "F"
-        case 7: return "S"
-        default: return "?"
-        }
+        DayKey.weekdayInitials[weekday]
     }
 
     public func weekStart(weekStartsOnMonday: Bool) -> DayKey {
@@ -148,15 +149,12 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
     }
 
     public func monthEnd() -> DayKey {
-        let nextMonth = monthStart().addingMonths(1)
-        return nextMonth.addingDays(-1)
+        DayKey(year: year, month: month, day: DayKey.daysInMonth(year: year, month: month))
     }
 
     public func monthDays() -> [DayKey] {
-        let start = monthStart()
-        let end = monthEnd()
-        let count = start.daysUntil(end) + 1
-        return (0..<count).map { start.addingDays($0) }
+        let maxDay = DayKey.daysInMonth(year: year, month: month)
+        return (1...maxDay).map { DayKey(year: year, month: month, day: $0) }
     }
 
     /// Full calendar grid (multiple of 7 days) covering the month.
@@ -190,40 +188,58 @@ public struct DayKey: Sendable, Hashable, Comparable, Codable, CustomStringConve
     }
 
     public var formattedMonthDay: String {
-        let df = DateFormatter()
-        df.calendar = DayKey.gregorianCalendar
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "MMM d"
-        return df.string(from: toDate(calendar: DayKey.gregorianCalendar))
+        "\(DayKey.monthShortNames[month]) \(day)"
     }
 
     public var formattedMedium: String {
-        let df = DateFormatter()
-        df.calendar = DayKey.gregorianCalendar
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "MMM d, yyyy"
-        return df.string(from: toDate(calendar: DayKey.gregorianCalendar))
+        "\(DayKey.monthShortNames[month]) \(day), \(year)"
     }
 
     public var formattedLong: String {
-        let df = DateFormatter()
-        df.calendar = DayKey.gregorianCalendar
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "EEEE, MMM d, yyyy"
-        return df.string(from: toDate(calendar: DayKey.gregorianCalendar))
+        "\(weekdayLong), \(DayKey.monthShortNames[month]) \(day), \(year)"
     }
 
     public var formattedMonthYear: String {
-        let df = DateFormatter()
-        df.calendar = DayKey.gregorianCalendar
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.dateFormat = "MMMM yyyy"
-        return df.string(from: toDate(calendar: DayKey.gregorianCalendar))
+        "\(DayKey.monthLongNames[month]) \(year)"
     }
 
     public var formattedWeekCode: String {
         String(format: "%02d%02d%02d", year % 100, month, day)
     }
+
+    // MARK: - Pure-Integer Helpers
+
+    public static func isLeapYear(_ year: Int) -> Bool {
+        (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+    }
+
+    public static func daysInMonth(year: Int, month: Int) -> Int {
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12: return 31
+        case 4, 6, 9, 11: return 30
+        case 2: return isLeapYear(year) ? 29 : 28
+        default: return 0
+        }
+    }
+
+    private static func parseTwoDigits(_ a: UInt8, _ b: UInt8) -> Int? {
+        guard a >= 48 && a <= 57 && b >= 48 && b <= 57 else { return nil }
+        return Int(a - 48) * 10 + Int(b - 48)
+    }
+
+    private static func parseDigits(_ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Int? {
+        guard a >= 48 && a <= 57,
+              b >= 48 && b <= 57,
+              c >= 48 && c <= 57,
+              d >= 48 && d <= 57 else { return nil }
+        return Int(a - 48) * 1000 + Int(b - 48) * 100 + Int(c - 48) * 10 + Int(d - 48)
+    }
+
+    private static let monthShortNames = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    private static let monthLongNames = ["", "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    private static let weekdayShortNames = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let weekdayLongNames = ["", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    private static let weekdayInitials = ["", "S", "M", "T", "W", "T", "F", "S"]
 
     private static let gregorianCalendar: Calendar = {
         var cal = Calendar(identifier: .gregorian)

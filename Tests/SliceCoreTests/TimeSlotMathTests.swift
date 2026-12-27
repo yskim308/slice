@@ -80,6 +80,14 @@ final class TimeSlotMathTests: XCTestCase {
         XCTAssertEqual(sun.weekStart(weekStartsOnMonday: true), DayKey(year: 2026, month: 12, day: 21))
         XCTAssertEqual(sun.daysInWeek(weekStartsOnMonday: false).count, 7)
         XCTAssertEqual(DayKey(rawValue: "2026-02-30"), nil)
+        XCTAssertEqual(DayKey(rawValue: "2026-02-29"), nil)
+        XCTAssertEqual(DayKey(rawValue: "2024-02-29"), DayKey(year: 2024, month: 2, day: 29))
         XCTAssertEqual(DayKey(rawValue: "2026-12-27"), sun)
+        XCTAssertEqual(sun.formattedMonthDay, "Dec 27")
+        XCTAssertEqual(sun.formattedMedium, "Dec 27, 2026")
+        XCTAssertEqual(sun.formattedLong, "Sunday, Dec 27, 2026")
+        XCTAssertEqual(sun.formattedMonthYear, "December 2026")
+        XCTAssertEqual(DayKey(year: 2026, month: 12, day: 28).weekday, 2)
+        XCTAssertEqual(DayKey(year: 2026, month: 12, day: 26).weekday, 7)
     }
 }

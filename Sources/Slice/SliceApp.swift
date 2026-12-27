@@ -78,7 +78,7 @@ struct SliceApp: App {
         } label: {
             MenuBarLabelView()
                 .environment(settings)
-                .modelContainer(modelContainer)
+                .environment(store)
         }
         .menuBarExtraStyle(.window)
     }

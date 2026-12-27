@@ -5,7 +5,7 @@ import SliceCore
 
 struct MenuBarLabelView: View {
     @Environment(SettingsStore.self) private var settings
-    @Query private var entries: [TimeEntry]
+    @Environment(SliceStore.self) private var store
     @State private var now: Date = Date()
 
     private let timer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
@@ -15,9 +15,8 @@ struct MenuBarLabelView: View {
     }
 
     private var isCurrentSlotLogged: Bool {
-        let dk = currentSlot.dayKey.rawValue
-        let sm = currentSlot.startMinute
-        return entries.contains { $0.dayKey == dk && $0.startMinute == sm }
+        _ = store.revision
+        return store.hasEntry(at: currentSlot)
     }
 
     var body: some View {
