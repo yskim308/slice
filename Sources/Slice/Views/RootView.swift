@@ -143,7 +143,7 @@ struct RootView: View {
         case .categories:
             CategoriesView()
         case .importExport:
-            placeholder(title: "Import / Export", icon: "arrow.up.arrow.down.square")
+            ImportExportView()
         }
     }
 

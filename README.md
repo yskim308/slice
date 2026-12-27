@@ -1,0 +1,55 @@
+# Slice
+
+A fast, keyboard-first native macOS time-tracking and analytics app built with **SwiftUI**, **SwiftData**, and **Swift Charts**. Zero third-party dependencies.
+
+## Features
+
+- **Discrete Time Slots** — Default 20-minute slices (configurable: 10 / 15 / 20 / 30 / 60 min) without losing existing data.
+- **Past-Midnight Logical Days** — Days extend past `00:00` (default `08:00` → `02:00 +1`, configurable up to `06:00 +1`). Late-night slots past midnight attach to the previous logical day automatically.
+- **Multiple Views over One Unified Store**:
+  - **Week Grid** (`⌘1`) — Click-and-drag rectangular selection, Paint Brush mode, keyboard shortcuts, and collapsible live weekly donut inspector.
+  - **Day Focus** (`⌘2`) — Expanded single-day timeline with daily breakdown and best streak card.
+  - **Month Overview** (`⌘3`) — Calendar with proportional daily category bars or single-category intensity heatmap.
+  - **Log Table** (`⌘4`) — Searchable, filterable flat log with edit sheet and jump-to-grid.
+  - **Analytics Studio** (`⌘5`) — Combine **Date Range** presets/pickers + **Time-of-Day Range** dual slider + Weekday filters + Category chips + Note search + Saved Filter Presets across 6 Swift Charts views (Donut/Bars, Daily/Weekly Trend, Time-of-Day Profile, Day-of-Week Pattern, Top Activities, and Rhythm Heatmap).
+  - **Categories** (`⌘6`) — Add, recolor (pastel presets or custom picker), assign `1`–`9` shortcuts, reorder, archive, or delete categories with instant propagation everywhere.
+  - **Import / Export** (`⌘7`) — JSON backup, tidy CSV export/import, and a dedicated **Weekly Spreadsheet CSV** importer matching the Google Sheets template layout.
+- **Menu Bar Companion** — Lightweight menu bar icon with live current-slot label, unlogged indicator dot, prev/next slot steppers, one-click category pills, note autocomplete, and "Same as previous".
+- **Freeform Notes + Category-Paired Autocomplete** — Suggests past notes with their most-used category; accepting a suggestion automatically assigns its category to uncategorized slots.
+
+## Keyboard Shortcuts (Week Grid & Day Focus)
+
+| Key | Action |
+|---|---|
+| `1`–`9` | Assign matching category to selected slot(s) |
+| Arrow keys | Move selection (`Shift+Arrow` extends selection) |
+| `Return` / `e` | Edit note with autocomplete |
+| `⌘D` | Fill Down (copy top selected slot to all selected slots) |
+| `Delete` | Clear selected slot(s) |
+| `Esc` | Dismiss note autocomplete / clear selection |
+| `⌘1`–`⌘7` | Switch sidebar view |
+| `⌘,` | Open Settings (interval, day start/end, week start, menu bar) |
+
+## Running & Building
+
+Requires macOS 15+ and Swift 6 / Xcode 16+ (tested on macOS 26.6 / Xcode 26.6 / Swift 6.3.3).
+
+```bash
+# Run unit tests
+swift test
+
+# Run directly from terminal
+swift run Slice
+
+# Package as a standalone macOS app bundle (build/Slice.app)
+./scripts/build-app.sh
+open build/Slice.app
+```
+
+Data is stored locally at `~/Library/Application Support/Slice/slice.store`.
+
+## Migrating from Google Sheets
+
+1. Open a weekly tab (e.g., `261225-261226` or `261227-270102`) in Google Sheets.
+2. Export via **File → Download → Comma Separated Values (.csv)**.
+3. In Slice, open **Import / Export** (`⌘7`) → **Choose Sheet CSV...** — Slice auto-detects the week start date from filenames like `261227-270102.csv`, detects the interval and categories (including custom ones like `social`), previews the entries, and imports them cleanly.

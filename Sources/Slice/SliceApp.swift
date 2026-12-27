@@ -44,5 +44,17 @@ struct SliceApp: App {
         Settings {
             SettingsView(settings: settings)
         }
+
+        MenuBarExtra {
+            MenuBarPopoverView()
+                .environment(settings)
+                .environment(store)
+                .modelContainer(modelContainer)
+        } label: {
+            MenuBarLabelView()
+                .environment(settings)
+                .modelContainer(modelContainer)
+        }
+        .menuBarExtraStyle(.window)
     }
 }
