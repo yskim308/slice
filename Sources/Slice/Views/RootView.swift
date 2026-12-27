@@ -120,11 +120,24 @@ struct RootView: View {
         case .weekGrid:
             WeekGridView(selectedDay: $selectedDay)
         case .dayFocus:
-            placeholder(title: "Day Focus", icon: "calendar.day.timeline.left")
+            DayFocusView(selectedDay: $selectedDay)
         case .month:
-            placeholder(title: "Month Overview", icon: "calendar")
+            MonthOverviewView(
+                selectedDay: $selectedDay,
+                onOpenDayFocus: { day in
+                    selectedDay = day
+                    selectedSection = .dayFocus
+                },
+                onOpenWeekGrid: { day in
+                    selectedDay = day
+                    selectedSection = .weekGrid
+                }
+            )
         case .logTable:
-            placeholder(title: "Log Table", icon: "list.bullet.rectangle")
+            LogTableView { day in
+                selectedDay = day
+                selectedSection = .weekGrid
+            }
         case .analytics:
             placeholder(title: "Analytics Studio", icon: "chart.bar.xaxis")
         case .categories:
