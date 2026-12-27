@@ -57,3 +57,7 @@ Data is stored locally at `~/Library/Application Support/Slice/slice.store`.
 1. Open a weekly tab (e.g., `261225-261226` or `261227-270102`) in Google Sheets.
 2. Export via **File → Download → Comma Separated Values (.csv)**.
 3. In Slice, open **Import / Export** (`⌘7`) → **Choose Sheet CSV...** — Slice auto-detects the week start date from filenames like `261227-270102.csv`, detects the interval and categories (including custom ones like `social`), previews the entries, and imports them cleanly.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
