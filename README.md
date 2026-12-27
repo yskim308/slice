@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Resources/AppIcon.png" alt="Slice app icon" width="128" height="128" />
+</p>
+
 # Slice
 
 A fast, keyboard-first native macOS time-tracking and analytics app built with **SwiftUI**, **SwiftData**, and **Swift Charts**. Zero third-party dependencies.
@@ -40,6 +44,9 @@ swift test
 
 # Run directly from terminal
 swift run Slice
+
+# Run with isolated in-memory sample data (does not touch slice.store)
+swift run Slice --demo
 
 # Package as a standalone macOS app bundle (build/Slice.app)
 ./scripts/build-app.sh

@@ -5,6 +5,14 @@ import AppKit
 final class SliceAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        // Load Resources/AppIcon.png when running unbundled via `swift run Slice`.
+        if Bundle.main.bundleURL.pathExtension != "app" {
+            let iconURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("Resources/AppIcon.png")
+            if let img = NSImage(contentsOf: iconURL) {
+                NSApp.applicationIconImage = img
+            }
+        }
         NSApp.activate(ignoringOtherApps: true)
     }
 }
@@ -19,11 +27,20 @@ struct SliceApp: App {
 
     init() {
         do {
-            let container = try ModelContainerFactory.makeContainer()
+            let isDemo = ProcessInfo.processInfo.environment["SLICE_DEMO"] == "1"
+                || CommandLine.arguments.contains("--demo")
+            let container = try ModelContainerFactory.makeContainer(inMemory: isDemo)
             self.modelContainer = container
-            let settingsStore = SettingsStore()
+            let settingsStore = SettingsStore(defaults: isDemo ? UserDefaults(suiteName: "com.slice.app.demo") ?? .standard : .standard)
             let sliceStore = SliceStore(modelContext: container.mainContext)
             sliceStore.seedDefaultCategoriesIfNeeded()
+            if isDemo {
+                settingsStore.intervalMinutes = 20
+                settingsStore.dayStartMinute = 480
+                settingsStore.dayEndMinute = 1560
+                settingsStore.weekStartsOnMonday = false
+                DemoDataSeeder.seed(into: sliceStore, today: settingsStore.currentLogicalSlot().dayKey)
+            }
             _settings = State(initialValue: settingsStore)
             _store = State(initialValue: sliceStore)
         } catch {
