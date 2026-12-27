@@ -86,8 +86,6 @@ public struct AnalyticsReport: Sendable, Equatable {
     public let matchingDaysCount: Int
     public let averageMinutesPerActiveDay: Double
     public let coveragePercent: Double
-    public let longestStreakMinutes: Int
-    public let longestStreakCategoryName: String?
     public let categoryTotals: [CategoryTotal]
     public let dailyTrends: [TrendPoint]
     public let weeklyTrends: [TrendPoint]
@@ -102,8 +100,6 @@ public struct AnalyticsReport: Sendable, Equatable {
         matchingDaysCount: 0,
         averageMinutesPerActiveDay: 0,
         coveragePercent: 0,
-        longestStreakMinutes: 0,
-        longestStreakCategoryName: nil,
         categoryTotals: [],
         dailyTrends: [],
         weeklyTrends: [],
@@ -208,34 +204,6 @@ public enum AnalyticsEngine {
             }
 
         let presentCategoryIDs: [UUID?] = categoryTotals.map(\.categoryID)
-
-        // Longest consecutive streak within the same category inside a day.
-        var streakTargetID: UUID? = categoryTotals.first?.categoryID
-        if let goodCat = categories.first(where: { $0.name.lowercased() == "good" }),
-           (catMinutes[goodCat.id] ?? 0) > 0 {
-            streakTargetID = goodCat.id
-        }
-        var longestStreak = 0
-        if let targetID = streakTargetID {
-            let targetByDay = Dictionary(grouping: weighted.filter { $0.entry.categoryID == targetID }, by: { $0.entry.dayKey })
-            for (_, items) in targetByDay {
-                let sorted = items.sorted { $0.entry.startMinute < $1.entry.startMinute }
-                var currentRun = 0
-                var previousEnd: Int? = nil
-                for item in sorted {
-                    let s = max(item.entry.startMinute, filter.timeStartMinute)
-                    let e = min(item.entry.endMinute, filter.timeEndMinute)
-                    if let prev = previousEnd, s == prev {
-                        currentRun += (e - s)
-                    } else {
-                        currentRun = (e - s)
-                    }
-                    longestStreak = max(longestStreak, currentRun)
-                    previousEnd = e
-                }
-            }
-        }
-        let longestStreakCatName = streakTargetID.flatMap { categoryByID[$0]?.name }
 
         // Daily trends.
         var dailyBuckets: [DayKey: [UUID?: Int]] = [:]
@@ -430,8 +398,6 @@ public enum AnalyticsEngine {
             matchingDaysCount: matchingDaysCount,
             averageMinutesPerActiveDay: avgPerActiveDay,
             coveragePercent: coverage,
-            longestStreakMinutes: longestStreak,
-            longestStreakCategoryName: longestStreakCatName,
             categoryTotals: categoryTotals,
             dailyTrends: dailyTrends,
             weeklyTrends: weeklyTrends,

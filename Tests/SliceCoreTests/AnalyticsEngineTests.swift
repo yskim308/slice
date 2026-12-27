@@ -30,7 +30,6 @@ final class AnalyticsEngineTests: XCTestCase {
         let report = AnalyticsEngine.compute(entries: entries, categories: [good, bad, neutral, social], filter: filter)
         XCTAssertEqual(report.totalMinutes, 40)
         XCTAssertEqual(report.activeDaysCount, 1)
-        XCTAssertEqual(report.longestStreakMinutes, 40)
         XCTAssertEqual(report.categoryTotals.first?.name, "Good")
         XCTAssertEqual(report.topNotes.count, 1)
         XCTAssertEqual(report.topNotes.first?.minutes, 40)

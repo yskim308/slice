@@ -438,19 +438,6 @@ struct DayFocusView: View {
                         }
                     }
 
-                    if dailyReport.longestStreakMinutes > 0, let streakName = dailyReport.longestStreakCategoryName {
-                        HStack {
-                            Label("Best \(streakName) streak", systemImage: "flame.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Text(TimeSlotMath.formatDuration(minutes: dailyReport.longestStreakMinutes))
-                                .font(.caption.weight(.semibold).monospacedDigit())
-                        }
-                        .padding(10)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-                    }
-
                     Divider()
 
                     VStack(alignment: .leading, spacing: 8) {

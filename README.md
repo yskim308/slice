@@ -8,10 +8,10 @@ A fast, keyboard-first native macOS time-tracking and analytics app built with *
 - **Past-Midnight Logical Days** — Days extend past `00:00` (default `08:00` → `02:00 +1`, configurable up to `06:00 +1`). Late-night slots past midnight attach to the previous logical day automatically.
 - **Multiple Views over One Unified Store**:
   - **Week Grid** (`⌘1`) — Click-and-drag rectangular selection, Paint Brush mode, keyboard shortcuts, and collapsible live weekly donut inspector.
-  - **Day Focus** (`⌘2`) — Expanded single-day timeline with daily breakdown and best streak card.
+  - **Day Focus** (`⌘2`) — Expanded single-day timeline with daily breakdown.
   - **Month Overview** (`⌘3`) — Calendar with proportional daily category bars or single-category intensity heatmap.
   - **Log Table** (`⌘4`) — Searchable, filterable flat log with edit sheet and jump-to-grid.
-  - **Analytics Studio** (`⌘5`) — Combine **Date Range** presets/pickers + **Time-of-Day Range** dual slider + Weekday filters + Category chips + Note search + Saved Filter Presets across 6 Swift Charts views (Donut/Bars, Daily/Weekly Trend, Time-of-Day Profile, Day-of-Week Pattern, Top Activities, and Rhythm Heatmap).
+  - **Analytics** (`⌘5`) — Focused **Category Breakdown** (Donut or Bars) with **Date Range** presets/pickers, **Time-of-Day Range** dual slider, weekday filters, and saved filter presets.
   - **Categories** (`⌘6`) — Add, recolor (pastel presets or custom picker), assign `1`–`9` shortcuts, reorder, archive, or delete categories with instant propagation everywhere.
   - **Import / Export** (`⌘7`) — JSON backup, tidy CSV export/import, and a dedicated **Weekly Spreadsheet CSV** importer matching the Google Sheets template layout.
 - **Menu Bar Companion** — Lightweight menu bar icon with live current-slot label, unlogged indicator dot, prev/next slot steppers, one-click category pills, note autocomplete, and "Same as previous".
