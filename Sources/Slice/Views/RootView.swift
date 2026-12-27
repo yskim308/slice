@@ -139,7 +139,7 @@ struct RootView: View {
                 selectedSection = .weekGrid
             }
         case .analytics:
-            placeholder(title: "Analytics Studio", icon: "chart.bar.xaxis")
+            AnalyticsView()
         case .categories:
             CategoriesView()
         case .importExport:
