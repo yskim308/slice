@@ -86,6 +86,23 @@ final class SliceStore {
         return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 0
     }
 
+    func hasEntry(overlapping address: SlotAddress, durationMinutes: Int) -> Bool {
+        let dk = address.dayKey.rawValue
+        let descriptor = FetchDescriptor<TimeEntry>(
+            predicate: #Predicate { $0.dayKey == dk }
+        )
+        let dayEntries = (try? modelContext.fetch(descriptor)) ?? []
+        let rangeEnd = address.startMinute + durationMinutes
+        return dayEntries.contains {
+            TimeSlotMath.overlapMinutes(
+                entryStart: $0.startMinute,
+                entryDuration: $0.durationMinutes,
+                rangeStart: address.startMinute,
+                rangeEnd: rangeEnd
+            ) > 0
+        }
+    }
+
     /// Fetches only entries belonging to the specified `dayKey` strings.
     func fetchEntries(forDayKeys dayKeys: Set<String>) -> [SlotAddress: TimeEntry] {
         var byAddress: [SlotAddress: TimeEntry] = [:]
@@ -114,95 +131,101 @@ final class SliceStore {
         actionName: String = "Edit Slots"
     ) {
         guard !addresses.isEmpty else { return }
-        let uniqueAddresses = Array(Set(addresses))
-        let dayKeys = Set(uniqueAddresses.map(\.dayKey.rawValue))
-        var byAddress = fetchEntries(forDayKeys: dayKeys)
+        let uniqueAddresses = Set(addresses)
+        let byDay = Dictionary(grouping: uniqueAddresses, by: \.dayKey)
+        var allChanges: [SlotChange] = []
 
-        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        var changes: [SlotChange] = []
-
-        for address in uniqueAddresses {
-            let existing = byAddress[address]
-            let before = existing.map {
-                SlotState(
+        for (dayKey, dayAddresses) in byDay {
+            let existingMap = fetchEntries(forDayKeys: [dayKey.rawValue])
+            let beforeRecords: [IntervalRecord] = existingMap.values.map {
+                IntervalRecord(
+                    startMinute: $0.startMinute,
                     durationMinutes: $0.durationMinutes,
                     categoryID: $0.category?.id,
                     note: $0.note
                 )
             }
 
-            if let existing {
-                if updateCategory && (!onlyAssignCategoryIfMissing || existing.category == nil) {
-                    existing.category = category
-                }
-                if updateNote, let newNote = trimmedNote {
-                    existing.note = newNote
-                }
-                let finalNote = existing.note.trimmingCharacters(in: .whitespacesAndNewlines)
-                let after: SlotState?
-                if existing.category == nil && finalNote.isEmpty {
-                    modelContext.delete(existing)
-                    byAddress.removeValue(forKey: address)
-                    after = nil
-                } else {
-                    existing.updatedAt = Date()
-                    after = SlotState(
-                        durationMinutes: existing.durationMinutes,
-                        categoryID: existing.category?.id,
-                        note: existing.note
-                    )
-                }
-                if before != after {
-                    changes.append(SlotChange(address: address, before: before, after: after))
-                }
-            } else {
-                let finalCat = updateCategory ? category : nil
-                let finalNote = (updateNote ? trimmedNote : nil) ?? ""
-                guard finalCat != nil || !finalNote.isEmpty else { continue }
-                let entry = TimeEntry(
-                    dayKey: address.dayKey.rawValue,
-                    startMinute: address.startMinute,
-                    durationMinutes: durationMinutes,
-                    note: finalNote,
-                    category: finalCat,
-                    updatedAt: Date()
+            var currentRecords = beforeRecords
+            for addr in dayAddresses.sorted() {
+                currentRecords = IntervalReconciler.reconcileUpsert(
+                    existing: currentRecords,
+                    targetStart: addr.startMinute,
+                    targetDuration: durationMinutes,
+                    categoryID: category?.id,
+                    note: note,
+                    updateCategory: updateCategory,
+                    updateNote: updateNote,
+                    onlyAssignCategoryIfMissing: onlyAssignCategoryIfMissing
                 )
-                modelContext.insert(entry)
-                byAddress[address] = entry
-                let after = SlotState(
-                    durationMinutes: entry.durationMinutes,
-                    categoryID: entry.category?.id,
-                    note: entry.note
-                )
-                changes.append(SlotChange(address: address, before: nil, after: after))
             }
+
+            let dayChanges = IntervalReconciler.diffChanges(
+                dayKey: dayKey,
+                before: beforeRecords,
+                after: currentRecords
+            )
+            allChanges.append(contentsOf: dayChanges)
         }
 
-        if !changes.isEmpty {
-            undoStack.record(SlotEditCommand(actionName: actionName, changes: changes))
+        if !allChanges.isEmpty {
+            applySlotStates(allChanges.map { ($0.address, $0.after) }, shouldSave: false)
+            undoStack.record(SlotEditCommand(actionName: actionName, changes: allChanges))
             save()
         }
     }
 
-    func clearSlots(_ addresses: [SlotAddress], actionName: String = "Clear Slots") {
+    func clearSlots(
+        _ addresses: [SlotAddress],
+        durationMinutes: Int? = nil,
+        actionName: String = "Clear Slots"
+    ) {
         guard !addresses.isEmpty else { return }
         let targetSet = Set(addresses)
-        let dayKeys = Set(targetSet.map(\.dayKey.rawValue))
-        let byAddress = fetchEntries(forDayKeys: dayKeys)
-        var changes: [SlotChange] = []
-        for addr in targetSet {
-            if let entry = byAddress[addr] {
-                let before = SlotState(
-                    durationMinutes: entry.durationMinutes,
-                    categoryID: entry.category?.id,
-                    note: entry.note
-                )
-                modelContext.delete(entry)
-                changes.append(SlotChange(address: addr, before: before, after: nil))
+        let byDay = Dictionary(grouping: targetSet, by: \.dayKey)
+        var allChanges: [SlotChange] = []
+
+        for (dayKey, dayAddresses) in byDay {
+            let existingMap = fetchEntries(forDayKeys: [dayKey.rawValue])
+            if let durationMinutes {
+                let beforeRecords: [IntervalRecord] = existingMap.values.map {
+                    IntervalRecord(
+                        startMinute: $0.startMinute,
+                        durationMinutes: $0.durationMinutes,
+                        categoryID: $0.category?.id,
+                        note: $0.note
+                    )
+                }
+                var currentRecords = beforeRecords
+                for addr in dayAddresses.sorted() {
+                    currentRecords = IntervalReconciler.reconcileClear(
+                        existing: currentRecords,
+                        targetStart: addr.startMinute,
+                        targetDuration: durationMinutes
+                    )
+                }
+                allChanges.append(contentsOf: IntervalReconciler.diffChanges(
+                    dayKey: dayKey,
+                    before: beforeRecords,
+                    after: currentRecords
+                ))
+            } else {
+                for addr in dayAddresses {
+                    if let entry = existingMap[addr] {
+                        let before = SlotState(
+                            durationMinutes: entry.durationMinutes,
+                            categoryID: entry.category?.id,
+                            note: entry.note
+                        )
+                        allChanges.append(SlotChange(address: addr, before: before, after: nil))
+                    }
+                }
             }
         }
-        if !changes.isEmpty {
-            undoStack.record(SlotEditCommand(actionName: actionName, changes: changes))
+
+        if !allChanges.isEmpty {
+            applySlotStates(allChanges.map { ($0.address, $0.after) }, shouldSave: false)
+            undoStack.record(SlotEditCommand(actionName: actionName, changes: allChanges))
             save()
         }
     }
@@ -266,7 +289,10 @@ final class SliceStore {
         applySlotStates(command.changes.map { ($0.address, $0.after) })
     }
 
-    private func applySlotStates(_ updates: [(address: SlotAddress, state: SlotState?)]) {
+    private func applySlotStates(
+        _ updates: [(address: SlotAddress, state: SlotState?)],
+        shouldSave: Bool = true
+    ) {
         let allCats = (try? modelContext.fetch(FetchDescriptor<SliceCategory>())) ?? []
         let catByID = Dictionary(uniqueKeysWithValues: allCats.map { ($0.id, $0) })
 
@@ -298,7 +324,9 @@ final class SliceStore {
                 byAddress.removeValue(forKey: address)
             }
         }
-        save()
+        if shouldSave {
+            save()
+        }
     }
 
     // MARK: - Category CRUD

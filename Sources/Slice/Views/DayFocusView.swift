@@ -21,6 +21,30 @@ struct DayFocusView: View {
     @FocusState private var isNoteFieldFocused: Bool
     @FocusState private var isListFocused: Bool
 
+    private let timeRailWidth: CGFloat = 76
+    private let midnightBannerHeight: CGFloat = 24
+
+    private var pixelsPerHour: CGFloat {
+        settings.intervalMinutes <= 10 ? 120 : 96
+    }
+
+    private var pixelsPerMinute: CGFloat {
+        pixelsPerHour / 60.0
+    }
+
+    private var rowHeight: CGFloat {
+        CGFloat(settings.intervalMinutes) * pixelsPerMinute
+    }
+
+    private var hasMidnightBanner: Bool {
+        settings.dayStartMinute < 1440 && settings.dayEndMinute > 1440
+    }
+
+    private var totalTimelineHeight: CGFloat {
+        CGFloat(max(60, settings.dayEndMinute - settings.dayStartMinute)) * pixelsPerMinute
+            + (hasMidnightBanner ? midnightBannerHeight : 0)
+    }
+
     private var activeCategories: [SliceCategory] {
         categories.filter { !$0.isArchived }
     }
@@ -41,13 +65,22 @@ struct DayFocusView: View {
         settings.currentLogicalSlot()
     }
 
-    private var dayEntryLookup: [Int: TimeEntry] {
+    private var dayEntries: [TimeEntry] {
         let key = selectedDay.rawValue
-        var map: [Int: TimeEntry] = [:]
-        for entry in entries where entry.dayKey == key {
-            map[entry.startMinute] = entry
+        return entries
+            .filter { $0.dayKey == key }
+            .sorted { $0.startMinute < $1.startMinute }
+    }
+
+    private var dayRecords: [IntervalRecord] {
+        dayEntries.map {
+            IntervalRecord(
+                startMinute: $0.startMinute,
+                durationMinutes: $0.durationMinutes,
+                categoryID: $0.category?.id,
+                note: $0.note
+            )
         }
-        return map
     }
 
     private var dailyReport: AnalyticsReport {
@@ -65,9 +98,29 @@ struct DayFocusView: View {
         )
     }
 
+    private func dominantRecord(for slot: SlotAddress) -> IntervalRecord? {
+        IntervalReconciler.dominantOverlap(
+            in: dayRecords,
+            rangeStart: slot.startMinute,
+            rangeEnd: slot.startMinute + settings.intervalMinutes
+        )
+    }
+
     private var selectedCategoryIDForBar: UUID? {
         guard let first = selectedSlots.sorted().first else { return nil }
-        return dayEntryLookup[first.startMinute]?.category?.id
+        return dominantRecord(for: first)?.categoryID
+    }
+
+    private func yOffset(for minute: Int, isEndBoundary: Bool = false) -> CGFloat {
+        var y = CGFloat(minute - settings.dayStartMinute) * pixelsPerMinute
+        if hasMidnightBanner {
+            if isEndBoundary {
+                if minute > 1440 { y += midnightBannerHeight }
+            } else {
+                if minute >= 1440 { y += midnightBannerHeight }
+            }
+        }
+        return y
     }
 
     var body: some View {
@@ -76,9 +129,9 @@ struct DayFocusView: View {
             Divider()
 
             HStack(spacing: 0) {
-                // Left: Expanded discrete timeline
+                // Left: Proportional timeline with discrete snap slots
                 VStack(spacing: 0) {
-                    timelineList
+                    timelineScroll
                         .focusable()
                         .focused($isListFocused)
                         .focusEffectDisabled()
@@ -110,7 +163,7 @@ struct DayFocusView: View {
                             },
                             onFillDown: fillDown,
                             onClear: {
-                                store.clearSlots(Array(selectedSlots))
+                                store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
                                 noteText = ""
                             },
                             onDismiss: {
@@ -230,132 +283,149 @@ struct DayFocusView: View {
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
-    private var timelineList: some View {
-        let lookup = dayEntryLookup
-        return ScrollViewReader { proxy in
+    private var timelineScroll: some View {
+        ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(Array(slots.enumerated()), id: \.element) { idx, minute in
-                        let address = SlotAddress(dayKey: selectedDay, startMinute: minute)
-                        let entry = lookup[minute]
-                        let isSelected = selectedSlots.contains(address)
-                        let isCurrent = address == currentLogicalSlot
-                        let isMidnight = minute == 1440
-                        let formatted = TimeSlotMath.formatMinute(minute)
+                ZStack(alignment: .topLeading) {
+                    // Layer 1: Discrete snap rows (time rail, lines, click targets)
+                    VStack(spacing: 0) {
+                        ForEach(Array(slots.enumerated()), id: \.element) { idx, minute in
+                            let address = SlotAddress(dayKey: selectedDay, startMinute: minute)
+                            let isSelected = selectedSlots.contains(address)
+                            let isCurrent = address == currentLogicalSlot
+                            let isMidnight = minute == 1440
+                            let formatted = TimeSlotMath.formatMinute(minute)
 
-                        VStack(spacing: 0) {
-                            if isMidnight {
-                                HStack(spacing: 8) {
-                                    Rectangle().fill(Color.orange.opacity(0.6)).frame(height: 1.5)
-                                    Text("NEXT DAY · 00:00")
-                                        .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Color.orange)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.orange.opacity(0.14)))
-                                    Rectangle().fill(Color.orange.opacity(0.6)).frame(height: 1.5)
-                                }
-                                .padding(.horizontal, 12)
-                                .frame(height: 24)
-                                .background(Color.orange.opacity(0.05))
-                            }
-
-                            HStack(spacing: 12) {
-                                // Time column
-                                HStack(spacing: 4) {
-                                    Text(formatted.time)
-                                        .font(.system(size: 12, weight: minute % 60 == 0 ? .semibold : .regular, design: .monospaced))
-                                        .foregroundStyle(isMidnight ? Color.orange : (minute % 60 == 0 ? Color.primary : Color.secondary))
-                                    if formatted.isNextDay {
-                                        Text("+1")
-                                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            VStack(spacing: 0) {
+                                if isMidnight && hasMidnightBanner {
+                                    HStack(spacing: 8) {
+                                        Rectangle().fill(Color.orange.opacity(0.6)).frame(height: 1.5)
+                                        Text("NEXT DAY · 00:00")
+                                            .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                             .foregroundStyle(Color.orange)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Capsule().fill(Color.orange.opacity(0.14)))
+                                        Rectangle().fill(Color.orange.opacity(0.6)).frame(height: 1.5)
                                     }
+                                    .padding(.horizontal, 12)
+                                    .frame(height: midnightBannerHeight)
+                                    .background(Color.orange.opacity(0.05))
                                 }
-                                .frame(width: 72, alignment: .leading)
 
-                                // Category menu pill
-                                Menu {
-                                    ForEach(activeCategories) { cat in
-                                        Button {
-                                            store.upsertSlots(
-                                                [address],
-                                                category: cat,
-                                                note: nil,
-                                                updateCategory: true,
-                                                updateNote: false,
-                                                durationMinutes: settings.intervalMinutes,
-                                                actionName: "Assign Category"
-                                            )
-                                        } label: {
-                                            Text(cat.shortcutKey.map { "\($0) · \(cat.name)" } ?? cat.name)
+                                HStack(spacing: 0) {
+                                    HStack(spacing: 4) {
+                                        Text(formatted.time)
+                                            .font(.system(size: 12, weight: minute % 60 == 0 ? .semibold : .regular, design: .monospaced))
+                                            .foregroundStyle(isMidnight ? Color.orange : (minute % 60 == 0 ? Color.primary : Color.secondary))
+                                        if formatted.isNextDay {
+                                            Text("+1")
+                                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                                .foregroundStyle(Color.orange)
                                         }
                                     }
-                                    if entry != nil {
-                                        Divider()
-                                        Button("Clear", role: .destructive) {
-                                            store.clearSlots([address])
+                                    .frame(width: timeRailWidth, alignment: .leading)
+                                    .padding(.leading, 16)
+
+                                    Rectangle()
+                                        .fill(isSelected ? Color.accentColor.opacity(colorScheme == .dark ? 0.18 : 0.08) : Color.clear)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        .overlay {
+                                            if isSelected {
+                                                Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.8)
+                                            } else if isCurrent {
+                                                Rectangle().strokeBorder(Color.orange.opacity(0.75), lineWidth: 1.2)
+                                            }
                                         }
-                                    }
-                                } label: {
-                                    if let cat = entry?.category {
-                                        CategoryPill(name: cat.name, colorHex: cat.colorHex, isCompact: true)
-                                    } else {
-                                        Text("—")
-                                            .font(.caption)
-                                            .foregroundStyle(.tertiary)
-                                            .frame(width: 70, alignment: .leading)
-                                    }
                                 }
-                                .menuStyle(.borderlessButton)
-                                .frame(width: 112, alignment: .leading)
-
-                                // Note
-                                Text(entry?.note.isEmpty == false ? (entry?.note ?? "") : (entry?.category == nil ? "" : "No note"))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(entry?.note.isEmpty == false ? Color.primary : Color.secondary.opacity(0.45))
-                                    .lineLimit(1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                                if isCurrent {
-                                    Text("NOW")
-                                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                        .foregroundStyle(Color.orange)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Capsule().fill(Color.orange.opacity(0.15)))
+                                .frame(height: rowHeight)
+                                .overlay(alignment: .top) {
+                                    Rectangle()
+                                        .fill(minute % 60 == 0 ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05))
+                                        .frame(height: minute % 60 == 0 ? 1 : 0.5)
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    handleTap(address: address, rowIdx: idx)
                                 }
                             }
-                            .padding(.horizontal, 16)
-                            .frame(height: 30)
-                            .background(rowBackground(entry: entry, isSelected: isSelected))
+                            .id(minute)
+                        }
+                    }
+
+                    // Layer 2: True proportional entry blocks (never hidden when interval changes!)
+                    ForEach(dayEntries) { entry in
+                        let clampedStart = max(settings.dayStartMinute, entry.startMinute)
+                        let clampedEnd = min(settings.dayEndMinute, entry.startMinute + entry.durationMinutes)
+                        if clampedEnd > clampedStart {
+                            let yTop = yOffset(for: clampedStart)
+                            let yBottom = yOffset(for: clampedEnd, isEndBoundary: true)
+                            let blockHeight = max(14, yBottom - yTop)
+                            let hex = entry.category?.colorHex
+
+                            HStack(spacing: 10) {
+                                if let cat = entry.category {
+                                    CategoryPill(name: cat.name, colorHex: cat.colorHex, isCompact: true)
+                                        .frame(minWidth: 92, alignment: .leading)
+                                } else {
+                                    Text("Uncategorized")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(minWidth: 92, alignment: .leading)
+                                }
+
+                                Text(entry.note.isEmpty ? "No note" : entry.note)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(entry.note.isEmpty ? Color.secondary.opacity(0.55) : Color.primary)
+                                    .lineLimit(1)
+
+                                Spacer()
+
+                                Text("\(entry.durationMinutes)m")
+                                    .font(.system(size: 10.5, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .frame(height: blockHeight, alignment: .center)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                hex.map { Color.sliceFill(hex: $0, colorScheme: colorScheme).opacity(colorScheme == .dark ? 0.8 : 0.72) }
+                                    ?? Color(nsColor: .controlBackgroundColor).opacity(0.8)
+                            )
                             .overlay(alignment: .leading) {
-                                if let hex = entry?.category?.colorHex {
+                                if let hex {
                                     Rectangle()
                                         .fill(Color.sliceAccent(hex: hex, colorScheme: colorScheme))
                                         .frame(width: 3.5)
                                 }
                             }
-                            .overlay {
-                                if isSelected {
-                                    Rectangle().strokeBorder(Color.accentColor, lineWidth: 1.8)
-                                } else if isCurrent {
-                                    Rectangle().strokeBorder(Color.orange.opacity(0.75), lineWidth: 1.2)
-                                }
-                            }
                             .overlay(alignment: .top) {
                                 Rectangle()
-                                    .fill(minute % 60 == 0 ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05))
-                                    .frame(height: minute % 60 == 0 ? 1 : 0.5)
+                                    .fill(Color.primary.opacity(0.12))
+                                    .frame(height: 0.7)
                             }
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                handleTap(address: address, rowIdx: idx)
-                            }
+                            .padding(.leading, timeRailWidth + 16)
+                            .offset(y: yTop)
+                            .allowsHitTesting(false)
                         }
-                        .id(minute)
+                    }
+
+                    // Selection borders drawn cleanly above entry blocks
+                    ForEach(Array(selectedSlots), id: \.id) { addr in
+                        if let idx = slots.firstIndex(of: addr.startMinute) {
+                            let yTop = yOffset(for: slots[idx])
+                            let yBottom = yOffset(for: slots[idx] + settings.intervalMinutes, isEndBoundary: true)
+                            Rectangle()
+                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                                .background(Color.accentColor.opacity(0.06))
+                                .frame(height: max(1, yBottom - yTop))
+                                .padding(.leading, timeRailWidth + 16)
+                                .offset(y: yTop)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
+                .frame(height: totalTimelineHeight, alignment: .top)
             }
             .onAppear {
                 if slots.contains(currentLogicalSlot.startMinute) && selectedDay == currentLogicalSlot.dayKey {
@@ -365,16 +435,6 @@ struct DayFocusView: View {
                 }
             }
         }
-    }
-
-    private func rowBackground(entry: TimeEntry?, isSelected: Bool) -> Color {
-        if isSelected {
-            return Color.accentColor.opacity(colorScheme == .dark ? 0.22 : 0.1)
-        }
-        if let hex = entry?.category?.colorHex {
-            return Color.sliceFill(hex: hex, colorScheme: colorScheme).opacity(colorScheme == .dark ? 0.65 : 0.55)
-        }
-        return Color.clear
     }
 
     private var diagnosticSidebar: some View {
@@ -491,7 +551,7 @@ struct DayFocusView: View {
             anchorSlot = address
         }
         if let first = selectedSlots.sorted().first {
-            noteText = dayEntryLookup[first.startMinute]?.note ?? ""
+            noteText = dominantRecord(for: first)?.note ?? ""
         }
         isListFocused = true
     }
@@ -518,8 +578,17 @@ struct DayFocusView: View {
     private func fillDown() {
         let sorted = selectedSlots.sorted()
         guard let first = sorted.first, sorted.count > 1 else { return }
-        let src = dayEntryLookup[first.startMinute]
-        store.upsertSlots(Array(sorted.dropFirst()), category: src?.category, note: src?.note ?? "", updateCategory: true, updateNote: true, durationMinutes: settings.intervalMinutes, actionName: "Fill Down")
+        let src = dominantRecord(for: first)
+        let srcCat = src?.categoryID.flatMap { id in categories.first(where: { $0.id == id }) }
+        store.upsertSlots(
+            Array(sorted.dropFirst()),
+            category: srcCat,
+            note: src?.note ?? "",
+            updateCategory: true,
+            updateNote: true,
+            durationMinutes: settings.intervalMinutes,
+            actionName: "Fill Down"
+        )
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
@@ -547,7 +616,7 @@ struct DayFocusView: View {
             }
         case .delete, .deleteForward:
             if !selectedSlots.isEmpty {
-                store.clearSlots(Array(selectedSlots))
+                store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
                 noteText = ""
                 return .handled
             }
@@ -567,7 +636,7 @@ struct DayFocusView: View {
             let initial = SlotAddress(dayKey: selectedDay, startMinute: slots.first ?? settings.dayStartMinute)
             selectedSlots = [initial]
             anchorSlot = initial
-            noteText = dayEntryLookup[initial.startMinute]?.note ?? ""
+            noteText = dominantRecord(for: initial)?.note ?? ""
             return
         }
         let nextIdx = max(0, min(slots.count - 1, idx + delta))
@@ -580,6 +649,6 @@ struct DayFocusView: View {
             selectedSlots = [next]
             anchorSlot = next
         }
-        noteText = dayEntryLookup[next.startMinute]?.note ?? ""
+        noteText = dominantRecord(for: next)?.note ?? ""
     }
 }

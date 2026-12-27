@@ -16,7 +16,7 @@ struct MenuBarLabelView: View {
 
     private var isCurrentSlotLogged: Bool {
         _ = store.revision
-        return store.hasEntry(at: currentSlot)
+        return store.hasEntry(overlapping: currentSlot, durationMinutes: settings.intervalMinutes)
     }
 
     var body: some View {
@@ -79,15 +79,31 @@ struct MenuBarPopoverView: View {
     }
 
     private var currentEntry: TimeEntry? {
-        let dk = targetSlot.dayKey.rawValue
-        let sm = targetSlot.startMinute
-        return entries.first { $0.dayKey == dk && $0.startMinute == sm }
+        dominantEntry(at: targetSlot)
     }
 
     private var previousEntry: TimeEntry? {
-        let dk = previousSlot.dayKey.rawValue
-        let sm = previousSlot.startMinute
-        return entries.first { $0.dayKey == dk && $0.startMinute == sm }
+        dominantEntry(at: previousSlot)
+    }
+
+    private func dominantEntry(at slot: SlotAddress) -> TimeEntry? {
+        let dk = slot.dayKey.rawValue
+        let rangeEnd = slot.startMinute + settings.intervalMinutes
+        var best: TimeEntry?
+        var bestOverlap = 0
+        for entry in entries where entry.dayKey == dk {
+            let ov = TimeSlotMath.overlapMinutes(
+                entryStart: entry.startMinute,
+                entryDuration: entry.durationMinutes,
+                rangeStart: slot.startMinute,
+                rangeEnd: rangeEnd
+            )
+            if ov > bestOverlap {
+                bestOverlap = ov
+                best = entry
+            }
+        }
+        return best
     }
 
     private var todayEntries: [TimeEntry] {
@@ -228,7 +244,7 @@ struct MenuBarPopoverView: View {
 
                 if currentEntry != nil {
                     Button(role: .destructive) {
-                        store.clearSlots([targetSlot])
+                        store.clearSlots([targetSlot], durationMinutes: settings.intervalMinutes)
                         noteText = ""
                     } label: {
                         Image(systemName: "trash")
