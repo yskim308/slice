@@ -708,15 +708,14 @@ private struct TimeGridTimeRailCanvas: View, Equatable {
 
             for minute in slots {
                 let y = layout.y(for: minute)
-                let endMinute = minute + layout.intervalMinutes
-                let isHour = endMinute % 60 == 0
-                let fmt = TimeSlotMath.formatMinute(endMinute)
-                let color: Color = endMinute == 1440 ? .orange : (isHour ? .primary.opacity(0.85) : .secondary.opacity(0.7))
+                let isHour = minute % 60 == 0
+                let fmt = TimeSlotMath.formatMinute(minute)
+                let color: Color = minute == 1440 ? .orange : (isHour ? .primary.opacity(0.85) : .secondary.opacity(0.7))
                 let font = Font.system(size: 10.5, weight: isHour ? .semibold : .regular, design: .monospaced)
-                let label = endMinute > 1440
+                let label = fmt.isNextDay
                     ? (Text(fmt.time).font(font).foregroundColor(color) + Text(" +1").font(.system(size: 8.5, weight: .bold, design: .monospaced)).foregroundColor(.orange))
                     : Text(fmt.time).font(font).foregroundColor(color)
-                context.draw(context.resolve(label), at: CGPoint(x: size.width / 2, y: y + layout.rowHeight / 2), anchor: .center)
+                context.draw(context.resolve(label), at: CGPoint(x: size.width / 2, y: y + 10), anchor: .center)
             }
 
             if layout.hasMidnightBanner {

@@ -63,26 +63,6 @@ final class TimeSlotMathTests: XCTestCase {
         XCTAssertEqual(slot.startMinute, 920) // 15:20
     }
 
-    func testLogicalClockEndTimeBoundaries() {
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
-        func slot(day: Int, hour: Int, minute: Int) -> SlotAddress {
-            let date = cal.date(from: DateComponents(year: 2026, month: 12, day: day, hour: hour, minute: minute))!
-            return LogicalClock.currentSlot(now: date, calendar: cal, dayStartMinute: 480, dayEndMinute: 1560, intervalMinutes: 20)
-        }
-
-        // 08:20 belongs to 08:00–08:20 (labeled 08:20); 08:21 advances to 08:20–08:40 (labeled 08:40).
-        XCTAssertEqual(slot(day: 27, hour: 8, minute: 20), SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 480))
-        XCTAssertEqual(slot(day: 27, hour: 8, minute: 21), SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 500))
-
-        // 00:00 belongs to 23:40–00:00 on the previous logical day; 00:01 starts 00:00–00:20 +1.
-        XCTAssertEqual(slot(day: 28, hour: 0, minute: 0), SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 1420))
-        XCTAssertEqual(slot(day: 28, hour: 0, minute: 1), SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 1440))
-
-        // 02:00 (exact dayEndMinute = 1560) stays on the final slot 01:40–02:00 +1.
-        XCTAssertEqual(slot(day: 28, hour: 2, minute: 0), SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 1540))
-    }
-
     func testStepSlotCrossesDayBoundaries() {
         let last = SlotAddress(dayKey: DayKey(year: 2026, month: 12, day: 27), startMinute: 1540)
         let next = LogicalClock.stepSlot(last, by: 1, dayStartMinute: 480, dayEndMinute: 1560, intervalMinutes: 20)

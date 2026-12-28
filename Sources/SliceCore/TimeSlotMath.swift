@@ -131,9 +131,8 @@ public enum TimeSlotMath {
 }
 
 public enum LogicalClock {
-    /// Maps a wall-clock `Date` to the logical `SlotAddress` using `(start, end]` slice semantics
-    /// (e.g., `08:20` maps to `08:00–08:20`, while `08:21` advances to `08:20–08:40`).
-    /// Late-night times past midnight attach to the previous logical day when `dayEndMinute > 1440`.
+    /// Maps a wall-clock `Date` to its logical `SlotAddress`, attaching late-night
+    /// times past midnight to the previous logical day when `dayEndMinute > 1440`.
     public static func currentSlot(
         now: Date = Date(),
         calendar: Calendar = .current,
@@ -154,10 +153,10 @@ public enum LogicalClock {
         let lastSlot = slots.last ?? max(dayStartMinute, dayEndMinute - step)
 
         // Check if current wall time belongs to previous logical day's past-midnight tail.
-        if wallMinute <= dayStartMinute && dayEndMinute > 1440 {
+        if wallMinute < dayStartMinute && dayEndMinute > 1440 {
             let extended = wallMinute + 1440
-            if extended <= dayEndMinute {
-                let aligned = floorSlot(extended - 1, dayStartMinute: dayStartMinute, intervalMinutes: step)
+            if extended < dayEndMinute {
+                let aligned = floorSlot(extended, dayStartMinute: dayStartMinute, intervalMinutes: step)
                 return SlotAddress(
                     dayKey: wallDay.addingDays(-1),
                     startMinute: max(firstSlot, min(lastSlot, aligned))
@@ -165,14 +164,14 @@ public enum LogicalClock {
             }
         }
 
-        if wallMinute <= dayStartMinute {
+        if wallMinute < dayStartMinute {
             return SlotAddress(dayKey: wallDay, startMinute: firstSlot)
         }
-        if wallMinute > dayEndMinute {
+        if wallMinute >= dayEndMinute {
             return SlotAddress(dayKey: wallDay, startMinute: lastSlot)
         }
 
-        let aligned = floorSlot(wallMinute - 1, dayStartMinute: dayStartMinute, intervalMinutes: step)
+        let aligned = floorSlot(wallMinute, dayStartMinute: dayStartMinute, intervalMinutes: step)
         return SlotAddress(
             dayKey: wallDay,
             startMinute: max(firstSlot, min(lastSlot, aligned))
