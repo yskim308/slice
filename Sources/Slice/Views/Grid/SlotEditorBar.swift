@@ -8,6 +8,7 @@ struct SlotEditorBar: View {
     let categoriesByID: [UUID: CategorySnapshot]
     let intervalMinutes: Int
     let currentCategoryID: UUID?
+    var inputMode: GridInputMode = .normal
     @Binding var noteText: String
     var isNoteFocused: FocusState<Bool>.Binding
     let onAssignCategory: (SliceCategory?) -> Void
@@ -33,17 +34,28 @@ struct SlotEditorBar: View {
         return "\(selectedSlots.count) slots across \(uniqueDays.count) days · \(TimeSlotMath.formatDuration(minutes: totalMins))"
     }
 
+    private var modeTint: Color {
+        switch inputMode {
+        case .normal: return .secondary
+        case .visual: return .purple
+        case .insert: return .green
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: "square.grid.2x2.fill")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(inputMode.rawValue)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(modeTint)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(modeTint.opacity(0.14)))
                 Text(summaryText)
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
                 Spacer()
-                Text("Keys: 1–9 category · Return note · Cmd+D fill down · ⌫ clear")
+                Text("1–9 category · i insert · v visual · d clear · ⌘D fill down")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 Button {

@@ -1,6 +1,12 @@
 import SwiftUI
 import SliceCore
 
+enum GridInputMode: String, Equatable {
+    case normal = "NORMAL"
+    case visual = "VISUAL"
+    case insert = "INSERT"
+}
+
 /// Non-observable width storage updated via `.onGeometryChange` so pointer hit-testing reads live width
 /// without mutating `@State` or invalidating view bodies on every resize animation frame.
 @MainActor

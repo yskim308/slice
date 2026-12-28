@@ -52,12 +52,19 @@ struct TimeGridView: View {
     @State private var isDraggingFillHandle = false
     @State private var fillDragEndRow: Int?
     @State private var isHoveringFillHandle = false
+    @State private var isVisualMode = false
     @State private var hoveredCoords: GridCoords?
     @State private var clipboard: (categoryID: UUID?, note: String)?
     @State private var columnsWidthBox = LayoutWidthBox(700)
 
     @FocusState private var isNoteFieldFocused: Bool
     @FocusState private var isGridFocused: Bool
+
+    private var inputMode: GridInputMode {
+        if isNoteFieldFocused { return .insert }
+        if isVisualMode { return .visual }
+        return .normal
+    }
 
     private var isDayMode: Bool { mode == .day }
     private var timeRailWidth: CGFloat { isDayMode ? 72 : 60 }
@@ -220,12 +227,13 @@ struct TimeGridView: View {
                         categoriesByID: categoriesByID,
                         intervalMinutes: settings.intervalMinutes,
                         currentCategoryID: firstCatID,
+                        inputMode: inputMode,
                         noteText: $noteText,
                         isNoteFocused: $isNoteFieldFocused,
                         onAssignCategory: { assignCategory($0, to: Array(selectedSlots)) },
                         onApplyNote: { text, catID in
                             store.applyNote(to: Array(selectedSlots), text: text, suggestedCategoryID: catID, categories: categories, durationMinutes: settings.intervalMinutes)
-                            isNoteFieldFocused = false; isGridFocused = true
+                            isVisualMode = false; isNoteFieldFocused = false; isGridFocused = true
                         },
                         onFillDown: {
                             store.fillDown(slots: selectedSlots, durationMinutes: settings.intervalMinutes)
@@ -235,11 +243,11 @@ struct TimeGridView: View {
                             } else {
                                 noteText = ""
                             }
-                            isGridFocused = true
+                            isVisualMode = false; isGridFocused = true
                         },
                         onClear: {
                             store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
-                            noteText = ""; isGridFocused = true
+                            noteText = ""; isVisualMode = false; isGridFocused = true
                         },
                         onDismiss: resetSelection
                     )
@@ -288,6 +296,11 @@ struct TimeGridView: View {
         }
         .onAppear {
             isGridFocused = true
+        }
+        .onChange(of: isNoteFieldFocused) { wasFocused, nowFocused in
+            if wasFocused && !nowFocused && !selectedSlots.isEmpty {
+                isGridFocused = true
+            }
         }
         .onDisappear {
             if isHoveringFillHandle || isDraggingFillHandle {
@@ -406,7 +419,7 @@ struct TimeGridView: View {
                     dragStartCoords: dragStartCoords, dragEndCoords: dragEndCoords,
                     selectionBounds: selectionBounds, fillDragEndRow: fillDragEndRow,
                     isHoveringFillHandle: isHoveringFillHandle, isDraggingFillHandle: isDraggingFillHandle,
-                    layout: axis
+                    isVisualMode: isVisualMode, layout: axis
                 )
                 .allowsHitTesting(false)
             }
@@ -482,6 +495,7 @@ struct TimeGridView: View {
                         }
                         if let start = dragStartCoords ?? coords(at: value.startLocation),
                            let end = coords(at: value.location) {
+                            isVisualMode = false
                             selectedSlots = addressesInRect(from: start, to: end)
                             anchorSlot = SlotAddress(dayKey: visibleDays[start.dayIdx], startMinute: slots[start.rowIdx])
                             cursorSlot = SlotAddress(dayKey: visibleDays[end.dayIdx], startMinute: slots[end.rowIdx])
@@ -515,7 +529,16 @@ struct TimeGridView: View {
     // MARK: - Helpers & Keyboard
 
     private func resetSelection() {
-        selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; isNoteFieldFocused = false
+        isVisualMode = false; selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; isNoteFieldFocused = false
+    }
+
+    private func ensureSelection(bundle: GridDataBundle) {
+        guard selectedSlots.isEmpty else { return }
+        let initial = visibleDays.contains(currentLogicalSlot.dayKey)
+            ? currentLogicalSlot
+            : SlotAddress(dayKey: selectedDay, startMinute: slots.first ?? settings.dayStartMinute)
+        selectedSlots = [initial]; anchorSlot = initial; cursorSlot = initial
+        syncNote(bundle: bundle)
     }
 
     private func coords(at point: CGPoint) -> GridCoords? {
@@ -546,6 +569,7 @@ struct TimeGridView: View {
     }
 
     private func handleCellTap(_ address: SlotAddress, bundle: GridDataBundle) {
+        isVisualMode = false
         let mods = NSEvent.modifierFlags
         if mods.contains(.shift), let anchor = anchorSlot,
            let aDay = visibleDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute),
@@ -571,13 +595,13 @@ struct TimeGridView: View {
 
     private func assignCategory(_ category: SliceCategory?, to targets: [SlotAddress]) {
         store.upsertSlots(targets, category: category, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes, actionName: "Assign Category")
-        isGridFocused = true
+        isVisualMode = false; isGridFocused = true
     }
 
     private func clearSelectedIfUnfocused() {
         guard !isNoteFieldFocused, !(NSApp.keyWindow?.firstResponder is NSTextView), !selectedSlots.isEmpty else { return }
         store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
-        noteText = ""
+        noteText = ""; isVisualMode = false
     }
 
     private func handleKeyPress(_ press: KeyPress, bundle: GridDataBundle) -> KeyPress.Result {
@@ -589,21 +613,60 @@ struct TimeGridView: View {
             return .handled
         }
         if let delta = press.navigationDelta, (delta.dRow != 0 || colCount > 1) {
-            moveSelection(dDay: delta.dDay, dRow: delta.dRow, extend: press.modifiers.contains(.shift), bundle: bundle)
+            moveSelection(dDay: delta.dDay, dRow: delta.dRow, extend: isVisualMode || press.modifiers.contains(.shift), bundle: bundle)
             return .handled
         }
         switch press.key {
         case .return:
-            if !selectedSlots.isEmpty { isNoteFieldFocused = true; return .handled }
+            if !selectedSlots.isEmpty { isVisualMode = false; isNoteFieldFocused = true; return .handled }
         case .escape:
-            resetSelection(); return .handled
+            if isVisualMode {
+                isVisualMode = false
+                if let focus = cursorSlot ?? anchorSlot {
+                    selectedSlots = [focus]; anchorSlot = focus; cursorSlot = focus
+                    syncNote(bundle: bundle)
+                }
+            } else {
+                resetSelection()
+            }
+            return .handled
         default:
             if press.isDeleteKey && !selectedSlots.isEmpty {
-                store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes); noteText = ""
+                store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes); noteText = ""; isVisualMode = false
                 return .handled
             }
-            if press.characters == "e" && !selectedSlots.isEmpty && press.modifiers.isEmpty {
-                isNoteFieldFocused = true; return .handled
+            if press.modifiers.isEmpty {
+                switch press.characters {
+                case "i":
+                    isVisualMode = false
+                    if selectedSlots.isEmpty {
+                        ensureSelection(bundle: bundle)
+                        DispatchQueue.main.async { isNoteFieldFocused = true }
+                    } else {
+                        isNoteFieldFocused = true
+                    }
+                    return .handled
+                case "v":
+                    if isVisualMode {
+                        isVisualMode = false
+                    } else {
+                        ensureSelection(bundle: bundle)
+                        if anchorSlot == nil { anchorSlot = selectedSlots.sorted().first }
+                        if cursorSlot == nil { cursorSlot = anchorSlot }
+                        isVisualMode = true
+                    }
+                    return .handled
+                case "d":
+                    if !selectedSlots.isEmpty {
+                        store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
+                        noteText = ""; isVisualMode = false
+                        return .handled
+                    }
+                case "e":
+                    if !selectedSlots.isEmpty { isVisualMode = false; isNoteFieldFocused = true; return .handled }
+                default:
+                    break
+                }
             }
         }
         return .ignored
@@ -817,11 +880,13 @@ private struct TimeGridSelectionCanvas: View {
     let fillDragEndRow: Int?
     let isHoveringFillHandle: Bool
     let isDraggingFillHandle: Bool
+    let isVisualMode: Bool
     let layout: TimeAxisLayout
 
     var body: some View {
         Canvas { context, size in
             let colWidth = max(40, size.width / CGFloat(max(1, visibleDays.count)))
+            let selectionColor: Color = isVisualMode ? .purple : .accentColor
             func rect(dayIdx: Int, startMinute: Int) -> CGRect {
                 let yTop = layout.y(for: startMinute)
                 return CGRect(x: CGFloat(dayIdx) * colWidth, y: yTop, width: colWidth, height: max(1, layout.y(for: startMinute + layout.intervalMinutes, isEndBoundary: true) - yTop))
@@ -836,8 +901,8 @@ private struct TimeGridSelectionCanvas: View {
             for addr in selectedSlots {
                 guard let d = visibleDays.firstIndex(of: addr.dayKey) else { continue }
                 let r = rect(dayIdx: d, startMinute: addr.startMinute)
-                context.fill(Path(r), with: .color(Color.accentColor.opacity(0.08)))
-                context.stroke(Path(r.insetBy(dx: 1, dy: 1)), with: .color(.accentColor), lineWidth: 2)
+                context.fill(Path(r), with: .color(selectionColor.opacity(isVisualMode ? 0.12 : 0.08)))
+                context.stroke(Path(r.insetBy(dx: 1, dy: 1)), with: .color(selectionColor), lineWidth: 2)
             }
             if let s = dragStartCoords, let e = dragEndCoords {
                 for d in min(s.dayIdx, e.dayIdx)...max(s.dayIdx, e.dayIdx) {
@@ -865,7 +930,7 @@ private struct TimeGridSelectionCanvas: View {
                     y: min(layout.y(for: slots[bounds.maxRow] + layout.intervalMinutes, isEndBoundary: true) - 1, size.height - 5)
                 )
                 let handleRect = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
-                context.fill(Path(ellipseIn: handleRect), with: .color(.accentColor))
+                context.fill(Path(ellipseIn: handleRect), with: .color(selectionColor))
                 context.stroke(Path(ellipseIn: handleRect), with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 1.5)
             }
         }

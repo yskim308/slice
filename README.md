@@ -27,10 +27,12 @@ A fast, keyboard-first native macOS time-tracking and analytics app built with *
 |---|---|
 | `1`–`9` | Assign matching category to selected slot(s) |
 | Arrow keys / `h` `j` `k` `l` | Move selection (`Shift` + key extends selection) |
-| `Return` / `e` | Edit note with autocomplete |
+| `v` | Toggle Visual mode (movement extends selection like `Shift`) |
+| `i` / `Return` / `e` | Insert mode (edit note with autocomplete) |
 | `⌘D` | Fill Down (copy top selected slot to all selected slots) |
-| `Delete` | Clear selected slot(s) |
-| `Esc` | Dismiss note autocomplete / clear selection |
+| `d` / `Delete` | Clear selected slot(s) |
+| `Esc` | Exit Insert/Visual mode, or clear selection |
+| `⌥⌘I` | Toggle Week / Daily Inspector |
 | `⌘1`–`⌘7` | Switch sidebar view |
 | `⌘,` | Open Settings (interval, day start/end, week start, menu bar) |
 
