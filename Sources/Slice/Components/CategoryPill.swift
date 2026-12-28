@@ -6,6 +6,7 @@ struct CategoryPill: View {
     var shortcutKey: String? = nil
     var isSelected: Bool = false
     var isCompact: Bool = false
+    var showDot: Bool = true
     var action: (() -> Void)? = nil
 
     @Environment(\.colorScheme) private var colorScheme
@@ -25,9 +26,11 @@ struct CategoryPill: View {
 
     private var pillBody: some View {
         HStack(spacing: isCompact ? 4 : 6) {
-            Circle()
-                .fill(Color.sliceAccent(hex: colorHex, colorScheme: colorScheme))
-                .frame(width: isCompact ? 7 : 8, height: isCompact ? 7 : 8)
+            if showDot {
+                Circle()
+                    .fill(Color.sliceAccent(hex: colorHex, colorScheme: colorScheme))
+                    .frame(width: isCompact ? 7 : 8, height: isCompact ? 7 : 8)
+            }
 
             if let shortcutKey, !shortcutKey.isEmpty, !isCompact {
                 Text(shortcutKey)
