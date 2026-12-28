@@ -18,6 +18,10 @@ struct DayFocusView: View {
     @State private var cursorSlot: SlotAddress?
     @State private var dragStartRow: Int?
     @State private var dragEndRow: Int?
+    @State private var timelineWidth: CGFloat = 600
+    @State private var isDraggingFillHandle = false
+    @State private var fillDragEndRow: Int?
+    @State private var isHoveringFillHandle = false
     @State private var noteText = ""
     @State private var showDatePicker = false
 
@@ -40,6 +44,16 @@ struct DayFocusView: View {
     private var categoriesByID: [UUID: CategorySnapshot] { Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.snapshot) }) }
     private var slots: [Int] { settings.slotsForDay }
     private var currentLogicalSlot: SlotAddress { settings.currentLogicalSlot() }
+    private var selectionRowRange: ClosedRange<Int>? {
+        guard !selectedSlots.isEmpty else { return nil }
+        var minRow = Int.max, maxRow = Int.min
+        for addr in selectedSlots {
+            guard addr.dayKey == selectedDay, let r = slots.firstIndex(of: addr.startMinute) else { return nil }
+            minRow = min(minRow, r); maxRow = max(maxRow, r)
+        }
+        guard selectedSlots.count == (maxRow - minRow + 1) else { return nil }
+        return minRow...maxRow
+    }
 
     private var dayEntries: [TimeEntry] {
         let key = selectedDay.rawValue
@@ -125,6 +139,9 @@ struct DayFocusView: View {
             }
         }
         .onAppear { isListFocused = true }
+        .onDisappear {
+            if isHoveringFillHandle || isDraggingFillHandle { NSCursor.arrow.set() }
+        }
     }
 
     private var headerBar: some View {
@@ -245,22 +262,96 @@ struct DayFocusView: View {
                             if slots.indices.contains(rowIdx) { selectionOverlay(startMinute: slots[rowIdx], opacity: 0.10, axis: axis) }
                         }
                     }
+                    if isDraggingFillHandle, let range = selectionRowRange, let endRow = fillDragEndRow, endRow > range.upperBound,
+                       slots.indices.contains(range.upperBound + 1), slots.indices.contains(endRow) {
+                        let yTop = axis.y(for: slots[range.upperBound + 1])
+                        let yBottom = axis.y(for: slots[endRow] + settings.intervalMinutes, isEndBoundary: true)
+                        Rectangle()
+                            .fill(Color.accentColor.opacity(0.08))
+                            .overlay {
+                                Rectangle()
+                                    .inset(by: 1)
+                                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+                            }
+                            .frame(height: max(1, yBottom - yTop))
+                            .padding(.leading, timeRailWidth + 16).offset(y: yTop)
+                            .allowsHitTesting(false)
+                    }
+                    if let range = selectionRowRange, dragStartRow == nil, slots.indices.contains(range.upperBound) {
+                        let pt = fillHandlePoint(range: range, axis: axis)
+                        let diameter: CGFloat = (isHoveringFillHandle || isDraggingFillHandle) ? 9 : 8
+                        Circle()
+                            .fill(Color.accentColor)
+                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                            .frame(width: diameter, height: diameter)
+                            .position(pt)
+                            .allowsHitTesting(false)
+                    }
                 }
                 .frame(height: axis.totalHeight, alignment: .top)
+                .background(GeometryReader { geo in
+                    Color.clear
+                        .onAppear { timelineWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { _, w in if abs(w - timelineWidth) > 0.5 { timelineWidth = w } }
+                })
                 .contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    switch phase {
+                    case .active(let loc):
+                        let overHandle = dragStartRow == nil && isNearFillHandle(loc, axis: axis)
+                        if overHandle != isHoveringFillHandle {
+                            isHoveringFillHandle = overHandle
+                            if !isDraggingFillHandle { (overHandle ? NSCursor.crosshair : NSCursor.arrow).set() }
+                        }
+                    case .ended:
+                        if isHoveringFillHandle {
+                            isHoveringFillHandle = false
+                            if !isDraggingFillHandle { NSCursor.arrow.set() }
+                        }
+                    }
+                }
                 .onTapGesture { loc in
+                    guard !isNearFillHandle(loc, axis: axis) else { return }
                     guard let row = axis.rowIndex(atY: loc.y, slotCount: slots.count) else { return }
                     handleTap(SlotAddress(dayKey: selectedDay, startMinute: slots[row]), rowIdx: row)
                 }
                 .gesture(
                     DragGesture(minimumDistance: 3, coordinateSpace: .local)
                         .onChanged { value in
+                            if !isDraggingFillHandle && dragStartRow == nil && isNearFillHandle(value.startLocation, axis: axis) {
+                                isDraggingFillHandle = true
+                                fillDragEndRow = axis.rowIndex(atY: value.location.y, slotCount: slots.count)
+                                NSCursor.crosshair.set()
+                                return
+                            }
+                            if isDraggingFillHandle {
+                                let nextRow = axis.rowIndex(atY: value.location.y, slotCount: slots.count)
+                                if fillDragEndRow != nextRow { fillDragEndRow = nextRow }
+                                return
+                            }
                             guard let start = dragStartRow ?? axis.rowIndex(atY: value.startLocation.y, slotCount: slots.count),
                                   let cur = axis.rowIndex(atY: value.location.y, slotCount: slots.count) else { return }
                             if dragStartRow == nil { dragStartRow = start }
                             if dragEndRow != cur { dragEndRow = cur }
                         }
                         .onEnded { value in
+                            if isDraggingFillHandle {
+                                if let range = selectionRowRange,
+                                   let endRow = fillDragEndRow ?? axis.rowIndex(atY: value.location.y, slotCount: slots.count),
+                                   endRow > range.upperBound {
+                                    let targetSlots = Set(((range.upperBound + 1)...endRow).map { SlotAddress(dayKey: selectedDay, startMinute: slots[$0]) })
+                                    store.repeatFill(sourceSlots: selectedSlots, targetSlots: targetSlots, durationMinutes: settings.intervalMinutes)
+                                    selectedSlots.formUnion(targetSlots)
+                                    anchorSlot = SlotAddress(dayKey: selectedDay, startMinute: slots[range.lowerBound])
+                                    cursorSlot = SlotAddress(dayKey: selectedDay, startMinute: slots[endRow])
+                                    noteText = selectedSlots.sorted().first.flatMap { dominantRecord(for: $0)?.note } ?? ""
+                                }
+                                isDraggingFillHandle = false
+                                fillDragEndRow = nil
+                                isListFocused = true
+                                if !isHoveringFillHandle { NSCursor.arrow.set() }
+                                return
+                            }
                             if let start = dragStartRow ?? axis.rowIndex(atY: value.startLocation.y, slotCount: slots.count),
                                let end = axis.rowIndex(atY: value.location.y, slotCount: slots.count) {
                                 selectedSlots = Set((min(start, end)...max(start, end)).map { SlotAddress(dayKey: selectedDay, startMinute: slots[$0]) })
@@ -291,6 +382,18 @@ struct DayFocusView: View {
     }
 
     // MARK: - Selection & Shortcuts
+
+    private func fillHandlePoint(range: ClosedRange<Int>, axis: TimeAxisLayout) -> CGPoint {
+        let x = max(timeRailWidth + 24, timelineWidth - 6)
+        let y = min(axis.y(for: slots[range.upperBound] + settings.intervalMinutes, isEndBoundary: true) - 1, axis.totalHeight - 5)
+        return CGPoint(x: x, y: y)
+    }
+
+    private func isNearFillHandle(_ point: CGPoint, axis: TimeAxisLayout) -> Bool {
+        guard let range = selectionRowRange, slots.indices.contains(range.upperBound) else { return false }
+        let pt = fillHandlePoint(range: range, axis: axis)
+        return abs(point.x - pt.x) <= 9 && abs(point.y - pt.y) <= 9
+    }
 
     private func resetSelection() {
         selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; isNoteFieldFocused = false

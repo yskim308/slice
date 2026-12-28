@@ -177,4 +177,60 @@ final class IntervalReconcilerTests: XCTestCase {
         )
         XCTAssertEqual(result, [])
     }
+
+    func testRepeatFillSingleSourceRepeatsDown() {
+        let existing = [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "deep work")
+        ]
+        let result = IntervalReconciler.reconcileRepeatFill(
+            existing: existing,
+            sourceStarts: [480],
+            targetStarts: [500, 520, 540],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "deep work"),
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: good, note: "deep work"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: good, note: "deep work"),
+            IntervalRecord(startMinute: 540, durationMinutes: 20, categoryID: good, note: "deep work")
+        ])
+    }
+
+    func testRepeatFillMultiRowPatternCyclesDown() {
+        let existing = [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "focus"),
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: social, note: "break")
+        ]
+        let result = IntervalReconciler.reconcileRepeatFill(
+            existing: existing,
+            sourceStarts: [480, 500],
+            targetStarts: [520, 540, 560],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "focus"),
+            IntervalRecord(startMinute: 500, durationMinutes: 20, categoryID: social, note: "break"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: good, note: "focus"),
+            IntervalRecord(startMinute: 540, durationMinutes: 20, categoryID: social, note: "break"),
+            IntervalRecord(startMinute: 560, durationMinutes: 20, categoryID: good, note: "focus")
+        ])
+    }
+
+    func testRepeatFillPatternWithEmptySlotClearsTargets() {
+        let existing = [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "focus"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: bad, note: "old1"),
+            IntervalRecord(startMinute: 540, durationMinutes: 20, categoryID: bad, note: "old2")
+        ]
+        let result = IntervalReconciler.reconcileRepeatFill(
+            existing: existing,
+            sourceStarts: [480, 500],
+            targetStarts: [520, 540],
+            durationMinutes: 20
+        )
+        XCTAssertEqual(result, [
+            IntervalRecord(startMinute: 480, durationMinutes: 20, categoryID: good, note: "focus"),
+            IntervalRecord(startMinute: 520, durationMinutes: 20, categoryID: good, note: "focus")
+        ])
+    }
 }

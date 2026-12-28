@@ -105,6 +105,34 @@ public enum IntervalReconciler {
         }
     }
 
+    /// Google Sheets-style drag-to-fill: repeats the ordered `sourceStarts` pattern cyclically across `targetStarts`.
+    public static func reconcileRepeatFill(
+        existing: [IntervalRecord],
+        sourceStarts: [Int],
+        targetStarts: [Int],
+        durationMinutes: Int
+    ) -> [IntervalRecord] {
+        let base = normalize(existing)
+        let sources = Array(Set(sourceStarts)).sorted()
+        let sourceSet = Set(sources)
+        let targets = Array(Set(targetStarts)).filter { !sourceSet.contains($0) }.sorted()
+        guard durationMinutes > 0, !sources.isEmpty, !targets.isEmpty else { return base }
+
+        let pattern = sources.map { dominantOverlap(in: base, rangeStart: $0, rangeEnd: $0 + durationMinutes) }
+        return targets.enumerated().reduce(base) { current, item in
+            let (offset, targetStart) = item
+            if let source = pattern[offset % pattern.count] {
+                return reconcileUpsert(
+                    existing: current, targetStart: targetStart, targetDuration: durationMinutes,
+                    categoryID: source.categoryID, note: source.note,
+                    updateCategory: true, updateNote: true
+                )
+            } else {
+                return reconcileClear(existing: current, targetStart: targetStart, targetDuration: durationMinutes)
+            }
+        }
+    }
+
     public static func dominantOverlap(in entries: [IntervalRecord], rangeStart: Int, rangeEnd: Int) -> IntervalRecord? {
         entries.max { a, b in
             TimeSlotMath.overlapMinutes(entryStart: a.startMinute, entryDuration: a.durationMinutes, rangeStart: rangeStart, rangeEnd: rangeEnd)

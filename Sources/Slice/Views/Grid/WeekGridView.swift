@@ -8,6 +8,13 @@ private struct GridCoords: Equatable, Hashable {
     let rowIdx: Int
 }
 
+private struct SelectionBounds: Equatable {
+    let minDay: Int
+    let maxDay: Int
+    let minRow: Int
+    let maxRow: Int
+}
+
 private struct WeekEntryBlock: Equatable, Identifiable {
     let id: UUID
     let record: IntervalRecord
@@ -31,10 +38,11 @@ struct WeekGridView: View {
     @State private var cursorSlot: SlotAddress?
     @State private var noteText = ""
     @State private var showInspector = true
-    @State private var paintMode = false
-    @State private var brushCategoryID: UUID?
     @State private var dragStartCoords: GridCoords?
     @State private var dragEndCoords: GridCoords?
+    @State private var isDraggingFillHandle = false
+    @State private var fillDragEndRow: Int?
+    @State private var isHoveringFillHandle = false
     @State private var hoveredCoords: GridCoords?
     @State private var clipboard: (categoryID: UUID?, note: String)?
     @State private var gridWidth: CGFloat = 700
@@ -59,6 +67,19 @@ struct WeekGridView: View {
     private var weekDays: [DayKey] { selectedDay.daysInWeek(weekStartsOnMonday: settings.weekStartsOnMonday) }
     private var slots: [Int] { settings.slotsForDay }
     private var currentLogicalSlot: SlotAddress { settings.currentLogicalSlot() }
+    private var selectionBounds: SelectionBounds? {
+        guard !selectedSlots.isEmpty else { return nil }
+        var minDay = Int.max, maxDay = Int.min, minRow = Int.max, maxRow = Int.min
+        for addr in selectedSlots {
+            guard let d = weekDays.firstIndex(of: addr.dayKey),
+                  let r = slots.firstIndex(of: addr.startMinute) else { return nil }
+            minDay = min(minDay, d); maxDay = max(maxDay, d)
+            minRow = min(minRow, r); maxRow = max(maxRow, r)
+        }
+        let expectedCount = (maxDay - minDay + 1) * (maxRow - minRow + 1)
+        guard selectedSlots.count == expectedCount else { return nil }
+        return SelectionBounds(minDay: minDay, maxDay: maxDay, minRow: minRow, maxRow: maxRow)
+    }
     private var weekTitle: String {
         guard let first = weekDays.first, let last = weekDays.last else { return "" }
         return "\(first.formattedMonthDay) – \(last.formattedMedium)"
@@ -216,8 +237,12 @@ struct WeekGridView: View {
             }
         }
         .onAppear {
-            if brushCategoryID == nil { brushCategoryID = activeCategories.first?.id }
             isGridFocused = true
+        }
+        .onDisappear {
+            if isHoveringFillHandle || isDraggingFillHandle {
+                NSCursor.arrow.set()
+            }
         }
     }
 
@@ -238,28 +263,6 @@ struct WeekGridView: View {
 
             Spacer()
             UndoRedoButtons()
-
-            HStack(spacing: 6) {
-                Toggle(isOn: $paintMode) {
-                    Label("Paint", systemImage: "paintbrush.pointed").font(.caption.weight(.medium))
-                }
-                .toggleStyle(.button).controlSize(.small)
-                .help("Drag across cells to paint directly with the chosen category")
-
-                if paintMode {
-                    ForEach(activeCategories) { cat in
-                        Button { brushCategoryID = cat.id } label: {
-                            HStack(spacing: 4) {
-                                CategorySwatchDot(colorHex: cat.colorHex, size: 9)
-                                Text(cat.name).font(.caption2.weight(brushCategoryID == cat.id ? .bold : .regular))
-                            }
-                            .padding(.horizontal, 6).padding(.vertical, 3)
-                            .background(RoundedRectangle(cornerRadius: 5).fill(brushCategoryID == cat.id ? Color.accentColor.opacity(0.18) : .clear))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
 
             Button { withAnimation(.easeInOut(duration: 0.16)) { showInspector.toggle() } } label: {
                 Image(systemName: "sidebar.right")
@@ -323,7 +326,9 @@ struct WeekGridView: View {
                 weekDays: weekDays, slots: slots, selectedSlots: selectedSlots,
                 currentLogicalSlot: currentLogicalSlot, hoveredCoords: hoveredCoords,
                 dragStartCoords: dragStartCoords, dragEndCoords: dragEndCoords,
-                paintMode: paintMode, timeRailWidth: timeRailWidth, layout: axis
+                selectionBounds: selectionBounds, fillDragEndRow: fillDragEndRow,
+                isHoveringFillHandle: isHoveringFillHandle, isDraggingFillHandle: isDraggingFillHandle,
+                timeRailWidth: timeRailWidth, layout: axis
             )
             .allowsHitTesting(false)
         }
@@ -335,37 +340,78 @@ struct WeekGridView: View {
         })
         .contentShape(Rectangle())
         .onContinuousHover { phase in
-            let next: GridCoords? = {
-                if case .active(let loc) = phase { return coords(at: loc, colWidth: colWidth) }
-                return nil
-            }()
-            if next != hoveredCoords { hoveredCoords = next }
+            switch phase {
+            case .active(let loc):
+                let overHandle = dragStartCoords == nil && isNearFillHandle(loc, colWidth: colWidth, axis: axis)
+                if overHandle != isHoveringFillHandle {
+                    isHoveringFillHandle = overHandle
+                    if !isDraggingFillHandle {
+                        (overHandle ? NSCursor.crosshair : NSCursor.arrow).set()
+                    }
+                }
+                let next = overHandle ? nil : coords(at: loc, colWidth: colWidth)
+                if next != hoveredCoords { hoveredCoords = next }
+            case .ended:
+                if isHoveringFillHandle {
+                    isHoveringFillHandle = false
+                    if !isDraggingFillHandle { NSCursor.arrow.set() }
+                }
+                if hoveredCoords != nil { hoveredCoords = nil }
+            }
         }
         .onTapGesture { loc in
+            guard !isNearFillHandle(loc, colWidth: colWidth, axis: axis) else { return }
             guard let c = coords(at: loc, colWidth: colWidth) else { return }
             handleCellTap(SlotAddress(dayKey: weekDays[c.dayIdx], startMinute: slots[c.rowIdx]), bundle: bundle)
         }
         .gesture(
             DragGesture(minimumDistance: 3, coordinateSpace: .local)
                 .onChanged { value in
+                    if !isDraggingFillHandle && dragStartCoords == nil && isNearFillHandle(value.startLocation, colWidth: colWidth, axis: axis) {
+                        isDraggingFillHandle = true
+                        fillDragEndRow = axis.rowIndex(atY: value.location.y, slotCount: slots.count)
+                        NSCursor.crosshair.set()
+                        return
+                    }
+                    if isDraggingFillHandle {
+                        let nextRow = axis.rowIndex(atY: value.location.y, slotCount: slots.count)
+                        if fillDragEndRow != nextRow { fillDragEndRow = nextRow }
+                        return
+                    }
                     guard let start = dragStartCoords ?? coords(at: value.startLocation, colWidth: colWidth),
                           let cur = coords(at: value.location, colWidth: colWidth) else { return }
                     if dragStartCoords == nil { dragStartCoords = start }
                     if dragEndCoords != cur { dragEndCoords = cur }
                 }
                 .onEnded { value in
-                    if let start = dragStartCoords ?? coords(at: value.startLocation, colWidth: colWidth),
-                       let end = coords(at: value.location, colWidth: colWidth) {
-                        let rect = addressesInRect(from: start, to: end)
-                        if paintMode {
-                            let cat = activeCategories.first { $0.id == brushCategoryID } ?? activeCategories.first
-                            store.upsertSlots(Array(rect), category: cat, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes, actionName: "Paint Slots")
-                        } else {
-                            selectedSlots = rect
-                            anchorSlot = SlotAddress(dayKey: weekDays[start.dayIdx], startMinute: slots[start.rowIdx])
-                            cursorSlot = SlotAddress(dayKey: weekDays[end.dayIdx], startMinute: slots[end.rowIdx])
+                    if isDraggingFillHandle {
+                        if let bounds = selectionBounds,
+                           let endRow = fillDragEndRow ?? axis.rowIndex(atY: value.location.y, slotCount: slots.count),
+                           endRow > bounds.maxRow {
+                            var targetSlots = Set<SlotAddress>()
+                            for d in bounds.minDay...bounds.maxDay {
+                                for r in (bounds.maxRow + 1)...endRow {
+                                    targetSlots.insert(SlotAddress(dayKey: weekDays[d], startMinute: slots[r]))
+                                }
+                            }
+                            store.repeatFill(sourceSlots: selectedSlots, targetSlots: targetSlots, durationMinutes: settings.intervalMinutes)
+                            selectedSlots.formUnion(targetSlots)
+                            anchorSlot = SlotAddress(dayKey: weekDays[bounds.minDay], startMinute: slots[bounds.minRow])
+                            cursorSlot = SlotAddress(dayKey: weekDays[bounds.maxDay], startMinute: slots[endRow])
                             syncNote(bundle: bundle)
                         }
+                        isDraggingFillHandle = false
+                        fillDragEndRow = nil
+                        isGridFocused = true
+                        if !isHoveringFillHandle { NSCursor.arrow.set() }
+                        return
+                    }
+                    if let start = dragStartCoords ?? coords(at: value.startLocation, colWidth: colWidth),
+                       let end = coords(at: value.location, colWidth: colWidth) {
+                        selectedSlots = addressesInRect(from: start, to: end)
+                        anchorSlot = SlotAddress(dayKey: weekDays[start.dayIdx], startMinute: slots[start.rowIdx])
+                        cursorSlot = SlotAddress(dayKey: weekDays[end.dayIdx], startMinute: slots[end.rowIdx])
+                        syncNote(bundle: bundle)
                     }
                     dragStartCoords = nil; dragEndCoords = nil; isGridFocused = true
                 }
@@ -407,13 +453,19 @@ struct WeekGridView: View {
         return set
     }
 
+    private func fillHandlePoint(bounds: SelectionBounds, colWidth: CGFloat, axis: TimeAxisLayout) -> CGPoint {
+        let x = min(timeRailWidth + CGFloat(bounds.maxDay + 1) * colWidth - 1, gridWidth - 5)
+        let y = min(axis.y(for: slots[bounds.maxRow] + settings.intervalMinutes, isEndBoundary: true) - 1, axis.totalHeight - 5)
+        return CGPoint(x: x, y: y)
+    }
+
+    private func isNearFillHandle(_ point: CGPoint, colWidth: CGFloat, axis: TimeAxisLayout) -> Bool {
+        guard let bounds = selectionBounds, slots.indices.contains(bounds.maxRow) else { return false }
+        let pt = fillHandlePoint(bounds: bounds, colWidth: colWidth, axis: axis)
+        return abs(point.x - pt.x) <= 9 && abs(point.y - pt.y) <= 9
+    }
+
     private func handleCellTap(_ address: SlotAddress, bundle: WeekDataBundle) {
-        if paintMode {
-            let cat = activeCategories.first { $0.id == brushCategoryID } ?? activeCategories.first
-            store.upsertSlots([address], category: cat, note: nil, updateCategory: true, updateNote: false, durationMinutes: settings.intervalMinutes, actionName: "Paint Slots")
-            isGridFocused = true
-            return
-        }
         let mods = NSEvent.modifierFlags
         if mods.contains(.shift), let anchor = anchorSlot,
            let aDay = weekDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute),
@@ -607,7 +659,10 @@ private struct WeekGridSelectionCanvas: View {
     let hoveredCoords: GridCoords?
     let dragStartCoords: GridCoords?
     let dragEndCoords: GridCoords?
-    let paintMode: Bool
+    let selectionBounds: SelectionBounds?
+    let fillDragEndRow: Int?
+    let isHoveringFillHandle: Bool
+    let isDraggingFillHandle: Bool
     let timeRailWidth: CGFloat
     let layout: TimeAxisLayout
 
@@ -622,8 +677,8 @@ private struct WeekGridSelectionCanvas: View {
             if let curDay = weekDays.firstIndex(of: currentLogicalSlot.dayKey), slots.contains(currentLogicalSlot.startMinute) {
                 context.stroke(Path(rect(dayIdx: curDay, startMinute: currentLogicalSlot.startMinute).insetBy(dx: 0.75, dy: 0.75)), with: .color(.orange.opacity(0.85)), lineWidth: 1.5)
             }
-            if let h = hoveredCoords, dragStartCoords == nil, slots.indices.contains(h.rowIdx) {
-                context.fill(Path(rect(dayIdx: h.dayIdx, startMinute: slots[h.rowIdx])), with: .color(Color.accentColor.opacity(paintMode ? 0.12 : 0.05)))
+            if let h = hoveredCoords, dragStartCoords == nil, !isDraggingFillHandle, slots.indices.contains(h.rowIdx) {
+                context.fill(Path(rect(dayIdx: h.dayIdx, startMinute: slots[h.rowIdx])), with: .color(Color.accentColor.opacity(0.05)))
             }
             for addr in selectedSlots {
                 guard let d = weekDays.firstIndex(of: addr.dayKey) else { continue }
@@ -635,10 +690,30 @@ private struct WeekGridSelectionCanvas: View {
                 for d in min(s.dayIdx, e.dayIdx)...max(s.dayIdx, e.dayIdx) {
                     for row in min(s.rowIdx, e.rowIdx)...max(s.rowIdx, e.rowIdx) where slots.indices.contains(row) {
                         let r = rect(dayIdx: d, startMinute: slots[row])
-                        context.fill(Path(r), with: .color(Color.accentColor.opacity(paintMode ? 0.18 : 0.10)))
+                        context.fill(Path(r), with: .color(Color.accentColor.opacity(0.10)))
                         context.stroke(Path(r.insetBy(dx: 1, dy: 1)), with: .color(.accentColor), lineWidth: 2)
                     }
                 }
+            }
+            if isDraggingFillHandle, let bounds = selectionBounds, let endRow = fillDragEndRow, endRow > bounds.maxRow,
+               slots.indices.contains(bounds.maxRow + 1), slots.indices.contains(endRow) {
+                let x = timeRailWidth + CGFloat(bounds.minDay) * colWidth
+                let width = CGFloat(bounds.maxDay - bounds.minDay + 1) * colWidth
+                let yTop = layout.y(for: slots[bounds.maxRow + 1])
+                let yBottom = layout.y(for: slots[endRow] + layout.intervalMinutes, isEndBoundary: true)
+                let fillRect = CGRect(x: x, y: yTop, width: width, height: max(1, yBottom - yTop)).insetBy(dx: 1, dy: 1)
+                context.fill(Path(fillRect), with: .color(Color.accentColor.opacity(0.08)))
+                context.stroke(Path(fillRect), with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
+            }
+            if let bounds = selectionBounds, dragStartCoords == nil, slots.indices.contains(bounds.maxRow) {
+                let diameter: CGFloat = (isHoveringFillHandle || isDraggingFillHandle) ? 9 : 8
+                let center = CGPoint(
+                    x: min(timeRailWidth + CGFloat(bounds.maxDay + 1) * colWidth - 1, size.width - 5),
+                    y: min(layout.y(for: slots[bounds.maxRow] + layout.intervalMinutes, isEndBoundary: true) - 1, size.height - 5)
+                )
+                let handleRect = CGRect(x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter, height: diameter)
+                context.fill(Path(ellipseIn: handleRect), with: .color(.accentColor))
+                context.stroke(Path(ellipseIn: handleRect), with: .color(Color(nsColor: .windowBackgroundColor)), lineWidth: 1.5)
             }
         }
     }

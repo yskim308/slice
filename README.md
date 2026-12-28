@@ -11,7 +11,7 @@ A fast, keyboard-first native macOS time-tracking and analytics app built with *
 - **Discrete Time Slots** — Default 20-minute slices (configurable: 10 / 15 / 20 / 30 / 60 min) without losing existing data.
 - **Past-Midnight Logical Days** — Days extend past `00:00` (default `08:00` → `02:00 +1`, configurable up to `06:00 +1`). Late-night slots past midnight attach to the previous logical day automatically.
 - **Multiple Views over One Unified Store**:
-  - **Week Grid** (`⌘1`) — Click-and-drag rectangular selection, Paint Brush mode, keyboard shortcuts, and collapsible live weekly donut inspector.
+  - **Week Grid** (`⌘1`) — Click-and-drag rectangular selection, Google Sheets-style drag-to-fill handle, keyboard shortcuts, and collapsible live weekly donut inspector.
   - **Day Focus** (`⌘2`) — Expanded single-day timeline with daily breakdown.
   - **Month Overview** (`⌘3`) — Calendar with proportional daily category bars or single-category intensity heatmap.
   - **Log Table** (`⌘4`) — Searchable, filterable flat log with edit sheet and jump-to-grid.

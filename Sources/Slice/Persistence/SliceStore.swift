@@ -126,6 +126,25 @@ final class SliceStore {
         commitChanges(allChanges, actionName: "Fill Down")
     }
 
+    func repeatFill(sourceSlots: Set<SlotAddress>, targetSlots: Set<SlotAddress>, durationMinutes: Int) {
+        guard !sourceSlots.isEmpty, !targetSlots.isEmpty else { return }
+        let sourcesByDay = Dictionary(grouping: sourceSlots, by: \.dayKey)
+        let targetsByDay = Dictionary(grouping: targetSlots, by: \.dayKey)
+        var allChanges: [SlotChange] = []
+        for (dayKey, dayTargets) in targetsByDay {
+            guard let daySources = sourcesByDay[dayKey], !daySources.isEmpty else { continue }
+            let before = fetchEntries(forDayKeys: [dayKey.rawValue]).values.map(\.intervalRecord)
+            let after = IntervalReconciler.reconcileRepeatFill(
+                existing: before,
+                sourceStarts: daySources.map(\.startMinute),
+                targetStarts: dayTargets.map(\.startMinute),
+                durationMinutes: durationMinutes
+            )
+            allChanges.append(contentsOf: IntervalReconciler.diffChanges(dayKey: dayKey, before: before, after: after))
+        }
+        commitChanges(allChanges, actionName: "Fill Down")
+    }
+
     func clearSlots(_ addresses: [SlotAddress], durationMinutes: Int? = nil, actionName: String = "Clear Slots") {
         guard !addresses.isEmpty else { return }
         var allChanges: [SlotChange] = []
