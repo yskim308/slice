@@ -246,6 +246,15 @@ struct TimeGridView: View {
                 }
             }
         }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showInspector.toggle() } label: {
+                    Label(isDayMode ? "Toggle Daily Inspector" : "Toggle Week Inspector", systemImage: "sidebar.right")
+                }
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .help(isDayMode ? "Toggle Daily Inspector (⌥⌘I)" : "Toggle Week Inspector (⌥⌘I)")
+            }
+        }
         .inspector(isPresented: $showInspector) {
             Group {
                 if selectedSlots.count > 1 {
@@ -300,7 +309,7 @@ struct TimeGridView: View {
             if isDayMode {
                 Button { showDatePicker.toggle() } label: {
                     HStack(spacing: 6) {
-                        Text(selectedDay.formattedLong).font(.title3.weight(.semibold))
+                        Text(selectedDay.formattedLong).font(.title3.weight(.semibold)).lineLimit(1)
                         Image(systemName: "calendar").font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
@@ -313,7 +322,7 @@ struct TimeGridView: View {
                     .datePickerStyle(.graphical).labelsHidden().padding(12)
                 }
             } else {
-                Text(weekTitle).font(.title3.weight(.semibold))
+                Text(weekTitle).font(.title3.weight(.semibold)).lineLimit(1)
             }
 
             Text("\(settings.intervalMinutes)m snap")
@@ -332,12 +341,6 @@ struct TimeGridView: View {
             }
 
             UndoRedoButtons()
-
-            Button { showInspector.toggle() } label: {
-                Image(systemName: "sidebar.right")
-            }
-            .buttonStyle(.bordered).controlSize(.small)
-            .help(isDayMode ? "Toggle Daily Inspector" : "Toggle Week Inspector")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(Color(nsColor: .windowBackgroundColor))
