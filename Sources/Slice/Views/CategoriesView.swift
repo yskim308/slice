@@ -145,8 +145,7 @@ struct CategoriesView: View {
             CategoryPill(
                 name: category.name,
                 colorHex: category.colorHex,
-                shortcutKey: category.shortcutKey,
-                showDot: false
+                shortcutKey: category.shortcutKey
             )
             .frame(minWidth: 130, alignment: .leading)
 
@@ -246,8 +245,7 @@ private struct CategoryEditorSheet: View {
                 CategoryPill(
                     name: name.isEmpty ? "Category" : name,
                     colorHex: colorHex,
-                    shortcutKey: shortcutKey.isEmpty ? nil : shortcutKey,
-                    showDot: false
+                    shortcutKey: shortcutKey.isEmpty ? nil : shortcutKey
                 )
             }
             .padding(12)
