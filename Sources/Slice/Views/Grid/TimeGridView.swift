@@ -3,6 +3,11 @@ import SwiftData
 import AppKit
 import SliceCore
 
+enum TimeGridMode: Equatable {
+    case week
+    case day
+}
+
 private struct GridCoords: Equatable, Hashable {
     let dayIdx: Int
     let rowIdx: Int
@@ -15,15 +20,18 @@ private struct SelectionBounds: Equatable {
     let maxRow: Int
 }
 
-private struct WeekEntryBlock: Equatable, Identifiable {
+private struct GridEntryBlock: Equatable, Identifiable {
     let id: UUID
     let record: IntervalRecord
     let colorHex: String?
+    let categoryName: String?
+    let noteText: String
     let displayText: String
     let continuesFromAbove: Bool
 }
 
-struct WeekGridView: View {
+struct TimeGridView: View {
+    let mode: TimeGridMode
     @Binding var selectedDay: DayKey
 
     @Environment(SliceStore.self) private var store
@@ -38,6 +46,7 @@ struct WeekGridView: View {
     @State private var cursorSlot: SlotAddress?
     @State private var noteText = ""
     @State private var showInspector = true
+    @State private var showDatePicker = false
     @State private var dragStartCoords: GridCoords?
     @State private var dragEndCoords: GridCoords?
     @State private var isDraggingFillHandle = false
@@ -50,29 +59,40 @@ struct WeekGridView: View {
     @FocusState private var isNoteFieldFocused: Bool
     @FocusState private var isGridFocused: Bool
 
-    private let timeRailWidth: CGFloat = 60
-    private var currentColumnWidth: CGFloat { max(40, columnsWidthBox.value / 7.0) }
+    private var isDayMode: Bool { mode == .day }
+    private var timeRailWidth: CGFloat { isDayMode ? 72 : 60 }
+    private var visibleDays: [DayKey] {
+        isDayMode ? [selectedDay] : selectedDay.daysInWeek(weekStartsOnMonday: settings.weekStartsOnMonday)
+    }
+    private var colCount: Int { max(1, visibleDays.count) }
+    private var currentColumnWidth: CGFloat { max(40, columnsWidthBox.value / CGFloat(colCount)) }
 
     private var layout: TimeAxisLayout {
         TimeAxisLayout(
             dayStartMinute: settings.dayStartMinute,
             dayEndMinute: settings.dayEndMinute,
             intervalMinutes: settings.intervalMinutes,
-            pixelsPerHour: settings.intervalMinutes <= 10 ? 108 : 78,
-            midnightBannerHeight: 20
+            pixelsPerHour: isDayMode
+                ? (settings.intervalMinutes <= 10 ? 120 : 96)
+                : (settings.intervalMinutes <= 10 ? 108 : 78),
+            midnightBannerHeight: isDayMode ? 24 : 20
         )
     }
 
     private var activeCategories: [SliceCategory] { categories.filter { !$0.isArchived } }
     private var categoriesByID: [UUID: CategorySnapshot] { Dictionary(uniqueKeysWithValues: categories.map { ($0.id, $0.snapshot) }) }
-    private var weekDays: [DayKey] { selectedDay.daysInWeek(weekStartsOnMonday: settings.weekStartsOnMonday) }
     private var slots: [Int] { settings.slotsForDay }
     private var currentLogicalSlot: SlotAddress { settings.currentLogicalSlot() }
+    private var weekTitle: String {
+        guard let first = visibleDays.first, let last = visibleDays.last else { return "" }
+        return "\(first.formattedMonthDay) – \(last.formattedMedium)"
+    }
+
     private var selectionBounds: SelectionBounds? {
         guard !selectedSlots.isEmpty else { return nil }
         var minDay = Int.max, maxDay = Int.min, minRow = Int.max, maxRow = Int.min
         for addr in selectedSlots {
-            guard let d = weekDays.firstIndex(of: addr.dayKey),
+            guard let d = visibleDays.firstIndex(of: addr.dayKey),
                   let r = slots.firstIndex(of: addr.startMinute) else { return nil }
             minDay = min(minDay, d); maxDay = max(maxDay, d)
             minRow = min(minRow, r); maxRow = max(maxRow, r)
@@ -81,14 +101,10 @@ struct WeekGridView: View {
         guard selectedSlots.count == expectedCount else { return nil }
         return SelectionBounds(minDay: minDay, maxDay: maxDay, minRow: minRow, maxRow: maxRow)
     }
-    private var weekTitle: String {
-        guard let first = weekDays.first, let last = weekDays.last else { return "" }
-        return "\(first.formattedMonthDay) – \(last.formattedMedium)"
-    }
 
-    private struct WeekDataBundle {
-        let blocksByDay: [DayKey: [WeekEntryBlock]]
-        let weekSnapshots: [EntrySnapshot]
+    private struct GridDataBundle {
+        let blocksByDay: [DayKey: [GridEntryBlock]]
+        let snapshots: [EntrySnapshot]
         let dayMinutes: [DayKey: Int]
 
         func dominant(for slot: SlotAddress, interval: Int) -> IntervalRecord? {
@@ -97,8 +113,8 @@ struct WeekGridView: View {
         }
     }
 
-    private var weekData: WeekDataBundle {
-        let days = weekDays
+    private var gridData: GridDataBundle {
+        let days = visibleDays
         let dayMap = Dictionary(uniqueKeysWithValues: days.map { ($0.rawValue, $0) })
         var rawByDay: [DayKey: [TimeEntry]] = [:]
         var snapshots: [EntrySnapshot] = []
@@ -115,17 +131,18 @@ struct WeekGridView: View {
             dayMins[dk, default: 0] += entry.durationMinutes
         }
 
-        var blocksByDay: [DayKey: [WeekEntryBlock]] = [:]
+        var blocksByDay: [DayKey: [GridEntryBlock]] = [:]
         for day in days {
             let sorted = (rawByDay[day] ?? []).sorted { $0.startMinute < $1.startMinute }
-            var blocks: [WeekEntryBlock] = []
+            var blocks: [GridEntryBlock] = []
             var prev: (end: Int, catID: UUID?, note: String)?
             for entry in sorted {
                 let trimmed = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
                 let noteLower = trimmed.lowercased()
                 let continues = prev.map { $0.end == entry.startMinute && $0.catID == entry.category?.id && $0.note == noteLower } ?? false
-                blocks.append(WeekEntryBlock(
+                blocks.append(GridEntryBlock(
                     id: entry.id, record: entry.intervalRecord, colorHex: entry.category?.colorHex,
+                    categoryName: entry.category?.name, noteText: trimmed,
                     displayText: trimmed.isEmpty ? (entry.category?.name ?? "") : trimmed,
                     continuesFromAbove: continues
                 ))
@@ -133,14 +150,14 @@ struct WeekGridView: View {
             }
             blocksByDay[day] = blocks
         }
-        return WeekDataBundle(blocksByDay: blocksByDay, weekSnapshots: snapshots, dayMinutes: dayMins)
+        return GridDataBundle(blocksByDay: blocksByDay, snapshots: snapshots, dayMinutes: dayMins)
     }
 
-    private func inspectorReport(from bundle: WeekDataBundle) -> AnalyticsReport {
+    private func inspectorReport(from bundle: GridDataBundle) -> AnalyticsReport {
         let interval = settings.intervalMinutes
         let (snaps, filter): ([EntrySnapshot], AnalyticsFilter) = {
             if selectedSlots.count > 1 {
-                let filtered = bundle.weekSnapshots.filter { s in
+                let filtered = bundle.snapshots.filter { s in
                     selectedSlots.contains { $0.dayKey == s.dayKey && TimeSlotMath.overlapMinutes(entryStart: s.startMinute, entryDuration: s.durationMinutes, rangeStart: $0.startMinute, rangeEnd: $0.startMinute + interval) > 0 }
                 }
                 let f = AnalyticsFilter(
@@ -151,8 +168,8 @@ struct WeekGridView: View {
                 )
                 return (filtered, f)
             }
-            return (bundle.weekSnapshots, AnalyticsFilter(
-                startDay: weekDays.first ?? selectedDay, endDay: weekDays.last ?? selectedDay,
+            return (bundle.snapshots, AnalyticsFilter(
+                startDay: visibleDays.first ?? selectedDay, endDay: visibleDays.last ?? selectedDay,
                 timeStartMinute: settings.dayStartMinute, timeEndMinute: settings.dayEndMinute
             ))
         }()
@@ -160,21 +177,24 @@ struct WeekGridView: View {
     }
 
     private var contextTargetSlots: [SlotAddress] {
-        if let h = hoveredCoords, weekDays.indices.contains(h.dayIdx), slots.indices.contains(h.rowIdx) {
-            let addr = SlotAddress(dayKey: weekDays[h.dayIdx], startMinute: slots[h.rowIdx])
+        if let h = hoveredCoords, visibleDays.indices.contains(h.dayIdx), slots.indices.contains(h.rowIdx) {
+            let addr = SlotAddress(dayKey: visibleDays[h.dayIdx], startMinute: slots[h.rowIdx])
             return selectedSlots.contains(addr) ? Array(selectedSlots) : [addr]
         }
         return Array(selectedSlots)
     }
 
     var body: some View {
-        let bundle = weekData
+        let bundle = gridData
+        let report = inspectorReport(from: bundle)
         VStack(spacing: 0) {
-            toolbarHeader
+            toolbarHeader(dayTotalMinutes: bundle.dayMinutes[selectedDay] ?? 0)
             Divider()
             VStack(spacing: 0) {
-                gridHeaderRow(dayMinutes: bundle.dayMinutes)
-                Divider()
+                if !isDayMode {
+                    gridHeaderRow(dayMinutes: bundle.dayMinutes)
+                    Divider()
+                }
                 ScrollViewReader { proxy in
                     ScrollView(.vertical) {
                         gridBody(bundle: bundle)
@@ -183,8 +203,9 @@ struct WeekGridView: View {
                             .onDeleteCommand { clearSelectedIfUnfocused() }
                     }
                     .onAppear {
-                        let target = slots.contains(currentLogicalSlot.startMinute) ? currentLogicalSlot.startMinute : slots.first
-                        if let target {
+                        let shouldCenter = !isDayMode || selectedDay == currentLogicalSlot.dayKey
+                        let target = shouldCenter && slots.contains(currentLogicalSlot.startMinute) ? currentLogicalSlot.startMinute : slots.first
+                        if let target, shouldCenter {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(target, anchor: .center) }
                         }
                     }
@@ -220,20 +241,40 @@ struct WeekGridView: View {
                             store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes)
                             noteText = ""; isGridFocused = true
                         },
-                        onDismiss: {
-                            selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; isNoteFieldFocused = false
-                        }
+                        onDismiss: resetSelection
                     )
                 }
             }
         }
         .inspector(isPresented: $showInspector) {
-            WeekInspectorView(
-                title: selectedSlots.count > 1 ? "Selection Summary" : "Week Summary",
-                subtitle: selectedSlots.count > 1 ? "\(selectedSlots.count) selected slots" : weekTitle,
-                report: inspectorReport(from: bundle),
-                showLeadingDivider: false
-            )
+            Group {
+                if selectedSlots.count > 1 {
+                    WeekInspectorView(
+                        title: "Selection Summary",
+                        subtitle: "\(selectedSlots.count) selected slots",
+                        report: report,
+                        showLeadingDivider: false
+                    )
+                } else if isDayMode {
+                    WeekInspectorView(
+                        title: "Daily Diagnostic",
+                        subtitle: "\(report.totalMinutes) min logged · \(Int((report.coveragePercent * 100).rounded()))% of day window",
+                        report: report,
+                        maxNotes: 0,
+                        emptyIcon: "sun.max",
+                        emptyTitle: "Empty Day",
+                        emptyDescription: "Click a row and press 1–9 to assign a category.",
+                        showLeadingDivider: false
+                    )
+                } else {
+                    WeekInspectorView(
+                        title: "Week Summary",
+                        subtitle: weekTitle,
+                        report: report,
+                        showLeadingDivider: false
+                    )
+                }
+            }
             .inspectorColumnWidth(min: 220, ideal: 256, max: 320)
         }
         .onAppear {
@@ -246,15 +287,35 @@ struct WeekGridView: View {
         }
     }
 
-    private var toolbarHeader: some View {
-        HStack(spacing: 12) {
+    private func toolbarHeader(dayTotalMinutes: Int) -> some View {
+        let step = isDayMode ? 1 : 7
+        return HStack(spacing: 12) {
             DateNavButtons(
                 todayTitle: "Today",
-                onPrevious: { selectedDay = selectedDay.addingDays(-7) },
-                onToday: { selectedDay = currentLogicalSlot.dayKey },
-                onNext: { selectedDay = selectedDay.addingDays(7) }
+                onPrevious: { selectedDay = selectedDay.addingDays(-step); if isDayMode { resetSelection() } },
+                onToday: { selectedDay = currentLogicalSlot.dayKey; if isDayMode { resetSelection() } },
+                onNext: { selectedDay = selectedDay.addingDays(step); if isDayMode { resetSelection() } }
             )
-            Text(weekTitle).font(.title3.weight(.semibold))
+
+            if isDayMode {
+                Button { showDatePicker.toggle() } label: {
+                    HStack(spacing: 6) {
+                        Text(selectedDay.formattedLong).font(.title3.weight(.semibold))
+                        Image(systemName: "calendar").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .popover(isPresented: $showDatePicker) {
+                    DatePicker("Jump to date", selection: Binding(
+                        get: { selectedDay.toDate() },
+                        set: { selectedDay = DayKey(date: $0); showDatePicker = false; resetSelection() }
+                    ), displayedComponents: .date)
+                    .datePickerStyle(.graphical).labelsHidden().padding(12)
+                }
+            } else {
+                Text(weekTitle).font(.title3.weight(.semibold))
+            }
+
             Text("\(settings.intervalMinutes)m snap")
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 .padding(.horizontal, 7).padding(.vertical, 3)
@@ -262,13 +323,21 @@ struct WeekGridView: View {
                 .help("Change snap interval in Settings (⌘,)")
 
             Spacer()
+
+            if isDayMode {
+                Text("\(TimeSlotMath.formatDuration(minutes: dayTotalMinutes)) logged")
+                    .font(.caption.weight(.medium).monospacedDigit()).foregroundStyle(.secondary)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Capsule().fill(Color.primary.opacity(0.06)))
+            }
+
             UndoRedoButtons()
 
             Button { showInspector.toggle() } label: {
                 Image(systemName: "sidebar.right")
             }
             .buttonStyle(.bordered).controlSize(.small)
-            .help("Toggle Week Inspector")
+            .help(isDayMode ? "Toggle Daily Inspector" : "Toggle Week Inspector")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
         .background(Color(nsColor: .windowBackgroundColor))
@@ -278,7 +347,7 @@ struct WeekGridView: View {
         HStack(spacing: 0) {
             Text("Time").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
                 .frame(width: timeRailWidth, height: 42)
-            ForEach(weekDays) { day in
+            ForEach(visibleDays) { day in
                 let isToday = day == currentLogicalSlot.dayKey
                 let mins = dayMinutes[day] ?? 0
                 VStack(spacing: 2) {
@@ -302,7 +371,7 @@ struct WeekGridView: View {
         .background(Color(nsColor: .controlBackgroundColor))
     }
 
-    private func gridBody(bundle: WeekDataBundle) -> some View {
+    private func gridBody(bundle: GridDataBundle) -> some View {
         let axis = layout
 
         return HStack(spacing: 0) {
@@ -315,20 +384,21 @@ struct WeekGridView: View {
                 }
                 .allowsHitTesting(false)
 
-                WeekGridTimeRailCanvas(slots: slots, layout: axis)
+                TimeGridTimeRailCanvas(slots: slots, layout: axis)
                     .allowsHitTesting(false)
             }
             .frame(width: timeRailWidth, height: axis.totalHeight)
 
             ZStack(alignment: .topLeading) {
-                WeekGridDataCanvas(
-                    weekDays: weekDays, slots: slots, blocksByDay: bundle.blocksByDay,
-                    todayKey: currentLogicalSlot.dayKey, layout: axis, colorScheme: colorScheme
+                TimeGridDataCanvas(
+                    visibleDays: visibleDays, slots: slots, blocksByDay: bundle.blocksByDay,
+                    todayKey: currentLogicalSlot.dayKey, isDayMode: isDayMode,
+                    layout: axis, colorScheme: colorScheme
                 )
                 .allowsHitTesting(false)
 
-                WeekGridSelectionCanvas(
-                    weekDays: weekDays, slots: slots, selectedSlots: selectedSlots,
+                TimeGridSelectionCanvas(
+                    visibleDays: visibleDays, slots: slots, selectedSlots: selectedSlots,
                     currentLogicalSlot: currentLogicalSlot, hoveredCoords: hoveredCoords,
                     dragStartCoords: dragStartCoords, dragEndCoords: dragEndCoords,
                     selectionBounds: selectionBounds, fillDragEndRow: fillDragEndRow,
@@ -363,7 +433,7 @@ struct WeekGridView: View {
             .onTapGesture { loc in
                 guard !isNearFillHandle(loc, axis: axis) else { return }
                 guard let c = coords(at: loc) else { return }
-                handleCellTap(SlotAddress(dayKey: weekDays[c.dayIdx], startMinute: slots[c.rowIdx]), bundle: bundle)
+                handleCellTap(SlotAddress(dayKey: visibleDays[c.dayIdx], startMinute: slots[c.rowIdx]), bundle: bundle)
             }
             .gesture(
                 DragGesture(minimumDistance: 3, coordinateSpace: .local)
@@ -392,13 +462,13 @@ struct WeekGridView: View {
                                 var targetSlots = Set<SlotAddress>()
                                 for d in bounds.minDay...bounds.maxDay {
                                     for r in (bounds.maxRow + 1)...endRow {
-                                        targetSlots.insert(SlotAddress(dayKey: weekDays[d], startMinute: slots[r]))
+                                        targetSlots.insert(SlotAddress(dayKey: visibleDays[d], startMinute: slots[r]))
                                     }
                                 }
                                 store.repeatFill(sourceSlots: selectedSlots, targetSlots: targetSlots, durationMinutes: settings.intervalMinutes)
                                 selectedSlots.formUnion(targetSlots)
-                                anchorSlot = SlotAddress(dayKey: weekDays[bounds.minDay], startMinute: slots[bounds.minRow])
-                                cursorSlot = SlotAddress(dayKey: weekDays[bounds.maxDay], startMinute: slots[endRow])
+                                anchorSlot = SlotAddress(dayKey: visibleDays[bounds.minDay], startMinute: slots[bounds.minRow])
+                                cursorSlot = SlotAddress(dayKey: visibleDays[bounds.maxDay], startMinute: slots[endRow])
                                 syncNote(bundle: bundle)
                             }
                             isDraggingFillHandle = false
@@ -410,8 +480,8 @@ struct WeekGridView: View {
                         if let start = dragStartCoords ?? coords(at: value.startLocation),
                            let end = coords(at: value.location) {
                             selectedSlots = addressesInRect(from: start, to: end)
-                            anchorSlot = SlotAddress(dayKey: weekDays[start.dayIdx], startMinute: slots[start.rowIdx])
-                            cursorSlot = SlotAddress(dayKey: weekDays[end.dayIdx], startMinute: slots[end.rowIdx])
+                            anchorSlot = SlotAddress(dayKey: visibleDays[start.dayIdx], startMinute: slots[start.rowIdx])
+                            cursorSlot = SlotAddress(dayKey: visibleDays[end.dayIdx], startMinute: slots[end.rowIdx])
                             syncNote(bundle: bundle)
                         }
                         dragStartCoords = nil; dragEndCoords = nil; isGridFocused = true
@@ -441,16 +511,20 @@ struct WeekGridView: View {
 
     // MARK: - Helpers & Keyboard
 
+    private func resetSelection() {
+        selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; isNoteFieldFocused = false
+    }
+
     private func coords(at point: CGPoint) -> GridCoords? {
         guard point.x >= 0, let row = layout.rowIndex(atY: point.y, slotCount: slots.count) else { return nil }
-        return GridCoords(dayIdx: max(0, min(6, Int(point.x / currentColumnWidth))), rowIdx: row)
+        return GridCoords(dayIdx: max(0, min(colCount - 1, Int(point.x / currentColumnWidth))), rowIdx: row)
     }
 
     private func addressesInRect(from a: GridCoords, to b: GridCoords) -> Set<SlotAddress> {
         var set = Set<SlotAddress>()
         for d in min(a.dayIdx, b.dayIdx)...max(a.dayIdx, b.dayIdx) {
             for r in min(a.rowIdx, b.rowIdx)...max(a.rowIdx, b.rowIdx) {
-                set.insert(SlotAddress(dayKey: weekDays[d], startMinute: slots[r]))
+                set.insert(SlotAddress(dayKey: visibleDays[d], startMinute: slots[r]))
             }
         }
         return set
@@ -468,11 +542,11 @@ struct WeekGridView: View {
         return abs(point.x - pt.x) <= 9 && abs(point.y - pt.y) <= 9
     }
 
-    private func handleCellTap(_ address: SlotAddress, bundle: WeekDataBundle) {
+    private func handleCellTap(_ address: SlotAddress, bundle: GridDataBundle) {
         let mods = NSEvent.modifierFlags
         if mods.contains(.shift), let anchor = anchorSlot,
-           let aDay = weekDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute),
-           let bDay = weekDays.firstIndex(of: address.dayKey), let bRow = slots.firstIndex(of: address.startMinute) {
+           let aDay = visibleDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute),
+           let bDay = visibleDays.firstIndex(of: address.dayKey), let bRow = slots.firstIndex(of: address.startMinute) {
             selectedSlots = addressesInRect(from: GridCoords(dayIdx: aDay, rowIdx: aRow), to: GridCoords(dayIdx: bDay, rowIdx: bRow))
             cursorSlot = address
         } else if mods.contains(.command) {
@@ -488,7 +562,7 @@ struct WeekGridView: View {
         syncNote(bundle: bundle); isGridFocused = true
     }
 
-    private func syncNote(bundle: WeekDataBundle) {
+    private func syncNote(bundle: GridDataBundle) {
         noteText = selectedSlots.sorted().first.flatMap { bundle.dominant(for: $0, interval: settings.intervalMinutes)?.note } ?? ""
     }
 
@@ -503,7 +577,7 @@ struct WeekGridView: View {
         noteText = ""
     }
 
-    private func handleKeyPress(_ press: KeyPress, bundle: WeekDataBundle) -> KeyPress.Result {
+    private func handleKeyPress(_ press: KeyPress, bundle: GridDataBundle) -> KeyPress.Result {
         if isNoteFieldFocused { return .ignored }
         if (press.modifiers.isEmpty || press.modifiers == .numericPad),
            press.characters.count == 1, let ch = press.characters.first, ("1"..."9").contains(ch),
@@ -511,7 +585,7 @@ struct WeekGridView: View {
             assignCategory(matched, to: Array(selectedSlots))
             return .handled
         }
-        if let delta = press.navigationDelta {
+        if let delta = press.navigationDelta, (delta.dRow != 0 || colCount > 1) {
             moveSelection(dDay: delta.dDay, dRow: delta.dRow, extend: press.modifiers.contains(.shift), bundle: bundle)
             return .handled
         }
@@ -519,7 +593,7 @@ struct WeekGridView: View {
         case .return:
             if !selectedSlots.isEmpty { isNoteFieldFocused = true; return .handled }
         case .escape:
-            selectedSlots.removeAll(); anchorSlot = nil; cursorSlot = nil; return .handled
+            resetSelection(); return .handled
         default:
             if press.isDeleteKey && !selectedSlots.isEmpty {
                 store.clearSlots(Array(selectedSlots), durationMinutes: settings.intervalMinutes); noteText = ""
@@ -532,19 +606,22 @@ struct WeekGridView: View {
         return .ignored
     }
 
-    private func moveSelection(dDay: Int, dRow: Int, extend: Bool, bundle: WeekDataBundle) {
+    private func moveSelection(dDay: Int, dRow: Int, extend: Bool, bundle: GridDataBundle) {
         guard let current = cursorSlot ?? anchorSlot ?? selectedSlots.first else {
-            selectedSlots = [currentLogicalSlot]; anchorSlot = currentLogicalSlot; cursorSlot = currentLogicalSlot
+            let initial = visibleDays.contains(currentLogicalSlot.dayKey)
+                ? currentLogicalSlot
+                : SlotAddress(dayKey: selectedDay, startMinute: slots.first ?? settings.dayStartMinute)
+            selectedSlots = [initial]; anchorSlot = initial; cursorSlot = initial
             syncNote(bundle: bundle); return
         }
-        guard let curDay = weekDays.firstIndex(of: current.dayKey),
+        guard let curDay = visibleDays.firstIndex(of: current.dayKey),
               let curRow = slots.firstIndex(of: current.startMinute) else { return }
-        let newDay = max(0, min(6, curDay + dDay))
+        let newDay = max(0, min(colCount - 1, curDay + dDay))
         let newRow = max(0, min(slots.count - 1, curRow + dRow))
-        let next = SlotAddress(dayKey: weekDays[newDay], startMinute: slots[newRow])
+        let next = SlotAddress(dayKey: visibleDays[newDay], startMinute: slots[newRow])
         cursorSlot = next
         if extend, let anchor = anchorSlot,
-           let aDay = weekDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute) {
+           let aDay = visibleDays.firstIndex(of: anchor.dayKey), let aRow = slots.firstIndex(of: anchor.startMinute) {
             selectedSlots = addressesInRect(from: GridCoords(dayIdx: aDay, rowIdx: aRow), to: GridCoords(dayIdx: newDay, rowIdx: newRow))
         } else {
             selectedSlots = [next]; anchorSlot = next
@@ -555,7 +632,7 @@ struct WeekGridView: View {
 
 // MARK: - Layer 0: Fixed-Width Time Rail Canvas
 
-private struct WeekGridTimeRailCanvas: View, Equatable {
+private struct TimeGridTimeRailCanvas: View, Equatable {
     let slots: [Int]
     let layout: TimeAxisLayout
 
@@ -588,26 +665,28 @@ private struct WeekGridTimeRailCanvas: View, Equatable {
 
 // MARK: - Layer 1: Proportional Data Canvas
 
-private struct WeekGridDataCanvas: View, Equatable {
-    let weekDays: [DayKey]
+private struct TimeGridDataCanvas: View, Equatable {
+    let visibleDays: [DayKey]
     let slots: [Int]
-    let blocksByDay: [DayKey: [WeekEntryBlock]]
+    let blocksByDay: [DayKey: [GridEntryBlock]]
     let todayKey: DayKey
+    let isDayMode: Bool
     let layout: TimeAxisLayout
     let colorScheme: ColorScheme
 
     var body: some View {
         Canvas { context, size in
-            let colWidth = max(40, size.width / 7.0)
+            let count = max(1, visibleDays.count)
+            let colWidth = max(40, size.width / CGFloat(count))
             let lineSubtle = Color.primary.opacity(0.07)
             let lineHour = Color.primary.opacity(0.16)
 
-            if let todayIdx = weekDays.firstIndex(of: todayKey) {
+            if !isDayMode, let todayIdx = visibleDays.firstIndex(of: todayKey) {
                 context.fill(Path(CGRect(x: CGFloat(todayIdx) * colWidth, y: 0, width: colWidth, height: size.height)), with: .color(Color.accentColor.opacity(0.025)))
             }
 
             // Stored entries at exact proportional start/end times
-            for (dayIdx, day) in weekDays.enumerated() {
+            for (dayIdx, day) in visibleDays.enumerated() {
                 let x = CGFloat(dayIdx) * colWidth
                 for block in blocksByDay[day] ?? [] {
                     let s = max(layout.dayStartMinute, block.record.startMinute)
@@ -621,17 +700,63 @@ private struct WeekGridDataCanvas: View, Equatable {
                         let rect = CGRect(x: x, y: yTop, width: colWidth, height: h)
                         if let hex = block.colorHex {
                             context.fill(Path(rect), with: .color(Color.sliceFill(hex: hex, colorScheme: colorScheme)))
-                            context.fill(Path(CGRect(x: x, y: yTop, width: 3, height: h)), with: .color(Color.sliceAccent(hex: hex, colorScheme: colorScheme)))
+                            context.fill(Path(CGRect(x: x, y: yTop, width: isDayMode ? 3.5 : 3, height: h)), with: .color(Color.sliceAccent(hex: hex, colorScheme: colorScheme)))
                         }
                         let sepOpacity = (!block.continuesFromAbove || segIdx > 0) ? 0.14 : 0.04
                         context.fill(Path(CGRect(x: x, y: yTop, width: colWidth, height: 0.6)), with: .color(Color.primary.opacity(sepOpacity)))
 
-                        if segIdx == 0 && !block.displayText.isEmpty && h >= 12 {
-                            let ink = block.colorHex.map { Color.sliceInk(hex: $0, colorScheme: colorScheme) } ?? .primary
-                            let resolved = context.resolve(Text(block.displayText).font(.system(size: 11, weight: block.continuesFromAbove ? .regular : .medium)).foregroundColor(ink.opacity(block.continuesFromAbove ? 0.55 : 0.95)))
-                            context.drawLayer { layer in
-                                layer.clip(to: Path(CGRect(x: x + 8, y: yTop, width: max(0, colWidth - 12), height: h)))
-                                layer.draw(resolved, at: CGPoint(x: x + 8, y: yTop + min(h / 2, 13)), anchor: .leading)
+                        if segIdx == 0 {
+                            if isDayMode && h >= 14 {
+                                let midY = yTop + min(h / 2, 16)
+                                let durResolved = context.resolve(
+                                    Text("\(block.record.durationMinutes)m")
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(.secondary)
+                                )
+                                let durWidth = durResolved.measure(in: CGSize(width: 80, height: h)).width
+                                context.draw(durResolved, at: CGPoint(x: x + colWidth - 12, y: midY), anchor: .trailing)
+
+                                let badgeX = x + 12
+                                var noteStartX = badgeX + 98
+                                if let catName = block.categoryName, let hex = block.colorHex {
+                                    let ink = Color.sliceInk(hex: hex, colorScheme: colorScheme)
+                                    let catResolved = context.resolve(
+                                        Text(catName).font(.system(size: 11, weight: .semibold)).foregroundColor(ink)
+                                    )
+                                    let catSize = catResolved.measure(in: CGSize(width: 140, height: h))
+                                    let pillH = min(h - 4, 20)
+                                    let pillW = catSize.width + 16
+                                    let pillRect = CGRect(x: badgeX, y: midY - pillH / 2, width: pillW, height: pillH)
+                                    context.fill(Path(roundedRect: pillRect, cornerRadius: pillH / 2), with: .color(Color.sliceFill(hex: hex, colorScheme: colorScheme)))
+                                    context.stroke(Path(roundedRect: pillRect, cornerRadius: pillH / 2), with: .color(Color.sliceAccent(hex: hex, colorScheme: colorScheme).opacity(0.65)), lineWidth: 1)
+                                    context.draw(catResolved, at: CGPoint(x: badgeX + 8, y: midY), anchor: .leading)
+                                    noteStartX = max(noteStartX, pillRect.maxX + 12)
+                                } else {
+                                    let uncatResolved = context.resolve(
+                                        Text("Uncategorized").font(.system(size: 11)).foregroundColor(.secondary)
+                                    )
+                                    context.draw(uncatResolved, at: CGPoint(x: badgeX, y: midY), anchor: .leading)
+                                }
+
+                                let noteClipWidth = max(0, (x + colWidth - 20 - durWidth) - noteStartX)
+                                if noteClipWidth > 12 {
+                                    let noteResolved = context.resolve(
+                                        Text(block.noteText.isEmpty ? "No note" : block.noteText)
+                                            .font(.system(size: 12.5))
+                                            .foregroundColor(block.noteText.isEmpty ? Color.secondary.opacity(0.55) : Color.primary)
+                                    )
+                                    context.drawLayer { layer in
+                                        layer.clip(to: Path(CGRect(x: noteStartX, y: yTop, width: noteClipWidth, height: h)))
+                                        layer.draw(noteResolved, at: CGPoint(x: noteStartX, y: midY), anchor: .leading)
+                                    }
+                                }
+                            } else if !isDayMode && !block.displayText.isEmpty && h >= 12 {
+                                let ink = block.colorHex.map { Color.sliceInk(hex: $0, colorScheme: colorScheme) } ?? .primary
+                                let resolved = context.resolve(Text(block.displayText).font(.system(size: 11, weight: block.continuesFromAbove ? .regular : .medium)).foregroundColor(ink.opacity(block.continuesFromAbove ? 0.55 : 0.95)))
+                                context.drawLayer { layer in
+                                    layer.clip(to: Path(CGRect(x: x + 8, y: yTop, width: max(0, colWidth - 12), height: h)))
+                                    layer.draw(resolved, at: CGPoint(x: x + 8, y: yTop + min(h / 2, 13)), anchor: .leading)
+                                }
                             }
                         }
                     }
@@ -668,7 +793,7 @@ private struct WeekGridDataCanvas: View, Equatable {
                 context.draw(label, at: CGPoint(x: size.width / 2, y: midY), anchor: .center)
             }
 
-            for dayIdx in 0..<7 {
+            for dayIdx in 0..<count {
                 context.fill(Path(CGRect(x: CGFloat(dayIdx) * colWidth, y: 0, width: 0.75, height: size.height)), with: .color(Color.primary.opacity(0.08)))
             }
         }
@@ -677,8 +802,8 @@ private struct WeekGridDataCanvas: View, Equatable {
 
 // MARK: - Layer 2: Selection / Drag / Hover Overlay
 
-private struct WeekGridSelectionCanvas: View {
-    let weekDays: [DayKey]
+private struct TimeGridSelectionCanvas: View {
+    let visibleDays: [DayKey]
     let slots: [Int]
     let selectedSlots: Set<SlotAddress>
     let currentLogicalSlot: SlotAddress
@@ -693,20 +818,20 @@ private struct WeekGridSelectionCanvas: View {
 
     var body: some View {
         Canvas { context, size in
-            let colWidth = max(40, size.width / 7.0)
+            let colWidth = max(40, size.width / CGFloat(max(1, visibleDays.count)))
             func rect(dayIdx: Int, startMinute: Int) -> CGRect {
                 let yTop = layout.y(for: startMinute)
                 return CGRect(x: CGFloat(dayIdx) * colWidth, y: yTop, width: colWidth, height: max(1, layout.y(for: startMinute + layout.intervalMinutes, isEndBoundary: true) - yTop))
             }
 
-            if let curDay = weekDays.firstIndex(of: currentLogicalSlot.dayKey), slots.contains(currentLogicalSlot.startMinute) {
+            if let curDay = visibleDays.firstIndex(of: currentLogicalSlot.dayKey), slots.contains(currentLogicalSlot.startMinute) {
                 context.stroke(Path(rect(dayIdx: curDay, startMinute: currentLogicalSlot.startMinute).insetBy(dx: 0.75, dy: 0.75)), with: .color(.orange.opacity(0.85)), lineWidth: 1.5)
             }
             if let h = hoveredCoords, dragStartCoords == nil, !isDraggingFillHandle, slots.indices.contains(h.rowIdx) {
                 context.fill(Path(rect(dayIdx: h.dayIdx, startMinute: slots[h.rowIdx])), with: .color(Color.accentColor.opacity(0.05)))
             }
             for addr in selectedSlots {
-                guard let d = weekDays.firstIndex(of: addr.dayKey) else { continue }
+                guard let d = visibleDays.firstIndex(of: addr.dayKey) else { continue }
                 let r = rect(dayIdx: d, startMinute: addr.startMinute)
                 context.fill(Path(r), with: .color(Color.accentColor.opacity(0.08)))
                 context.stroke(Path(r.insetBy(dx: 1, dy: 1)), with: .color(.accentColor), lineWidth: 2)

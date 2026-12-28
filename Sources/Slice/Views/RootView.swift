@@ -83,9 +83,9 @@ struct RootView: View {
     private var detailContent: some View {
         switch selectedSection {
         case .weekGrid:
-            WeekGridView(selectedDay: $selectedDay)
+            TimeGridView(mode: .week, selectedDay: $selectedDay)
         case .dayFocus:
-            DayFocusView(selectedDay: $selectedDay)
+            TimeGridView(mode: .day, selectedDay: $selectedDay)
         case .month:
             MonthOverviewView(
                 selectedDay: $selectedDay,
