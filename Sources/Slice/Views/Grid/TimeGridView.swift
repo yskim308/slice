@@ -27,7 +27,6 @@ private struct GridEntryBlock: Equatable, Identifiable {
     let categoryName: String?
     let noteText: String
     let displayText: String
-    let continuesFromAbove: Bool
 }
 
 struct TimeGridView: View {
@@ -140,22 +139,16 @@ struct TimeGridView: View {
 
         var blocksByDay: [DayKey: [GridEntryBlock]] = [:]
         for day in days {
-            let sorted = (rawByDay[day] ?? []).sorted { $0.startMinute < $1.startMinute }
-            var blocks: [GridEntryBlock] = []
-            var prev: (end: Int, catID: UUID?, note: String)?
-            for entry in sorted {
-                let trimmed = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
-                let noteLower = trimmed.lowercased()
-                let continues = prev.map { $0.end == entry.startMinute && $0.catID == entry.category?.id && $0.note == noteLower } ?? false
-                blocks.append(GridEntryBlock(
-                    id: entry.id, record: entry.intervalRecord, colorHex: entry.category?.colorHex,
-                    categoryName: entry.category?.name, noteText: trimmed,
-                    displayText: trimmed.isEmpty ? (entry.category?.name ?? "") : trimmed,
-                    continuesFromAbove: continues
-                ))
-                prev = (entry.startMinute + entry.durationMinutes, entry.category?.id, noteLower)
-            }
-            blocksByDay[day] = blocks
+            blocksByDay[day] = (rawByDay[day] ?? [])
+                .sorted { $0.startMinute < $1.startMinute }
+                .map { entry in
+                    let trimmed = entry.note.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return GridEntryBlock(
+                        id: entry.id, record: entry.intervalRecord, colorHex: entry.category?.colorHex,
+                        categoryName: entry.category?.name, noteText: trimmed,
+                        displayText: trimmed.isEmpty ? (entry.category?.name ?? "") : trimmed
+                    )
+                }
         }
         return GridDataBundle(blocksByDay: blocksByDay, snapshots: snapshots, dayMinutes: dayMins)
     }
@@ -768,8 +761,7 @@ private struct TimeGridDataCanvas: View, Equatable {
                             context.fill(Path(rect), with: .color(Color.sliceFill(hex: hex, colorScheme: colorScheme)))
                             context.fill(Path(CGRect(x: x, y: yTop, width: isDayMode ? 3.5 : 3, height: h)), with: .color(Color.sliceAccent(hex: hex, colorScheme: colorScheme)))
                         }
-                        let sepOpacity = (!block.continuesFromAbove || segIdx > 0) ? 0.14 : 0.04
-                        context.fill(Path(CGRect(x: x, y: yTop, width: colWidth, height: 0.6)), with: .color(Color.primary.opacity(sepOpacity)))
+                        context.fill(Path(CGRect(x: x, y: yTop, width: colWidth, height: 0.6)), with: .color(Color.primary.opacity(0.14)))
 
                         if segIdx == 0 {
                             if isDayMode && h >= 14 {
@@ -818,7 +810,7 @@ private struct TimeGridDataCanvas: View, Equatable {
                                 }
                             } else if !isDayMode && !block.displayText.isEmpty && h >= 12 {
                                 let ink = block.colorHex.map { Color.sliceInk(hex: $0, colorScheme: colorScheme) } ?? .primary
-                                let resolved = context.resolve(Text(block.displayText).font(.system(size: 11, weight: block.continuesFromAbove ? .regular : .medium)).foregroundColor(ink.opacity(block.continuesFromAbove ? 0.55 : 0.95)))
+                                let resolved = context.resolve(Text(block.displayText).font(.system(size: 11, weight: .medium)).foregroundColor(ink.opacity(0.95)))
                                 context.drawLayer { layer in
                                     layer.clip(to: Path(CGRect(x: x + 8, y: yTop, width: max(0, colWidth - 12), height: h)))
                                     layer.draw(resolved, at: CGPoint(x: x + 8, y: yTop + min(h / 2, 13)), anchor: .leading)
