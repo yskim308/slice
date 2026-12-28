@@ -209,6 +209,24 @@ struct TimeGridView: View {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { proxy.scrollTo(target, anchor: .center) }
                         }
                     }
+                    .onChange(of: cursorSlot) { oldSlot, newSlot in
+                        guard let minute = newSlot?.startMinute else { return }
+                        if oldSlot == nil {
+                            DispatchQueue.main.async { proxy.scrollTo(minute) }
+                        } else {
+                            proxy.scrollTo(minute)
+                        }
+                    }
+                    .onChange(of: dragEndCoords?.rowIdx) { _, row in
+                        if let row, slots.indices.contains(row) {
+                            proxy.scrollTo(slots[row])
+                        }
+                    }
+                    .onChange(of: fillDragEndRow) { _, row in
+                        if let row, slots.indices.contains(row) {
+                            proxy.scrollTo(slots[row])
+                        }
+                    }
                 }
 
                 if !selectedSlots.isEmpty {
