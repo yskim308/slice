@@ -1,6 +1,16 @@
 import SwiftUI
 import SliceCore
 
+/// Non-observable width storage updated via `.onGeometryChange` so pointer hit-testing reads live width
+/// without mutating `@State` or invalidating view bodies on every resize animation frame.
+@MainActor
+final class LayoutWidthBox {
+    var value: CGFloat
+    init(_ value: CGFloat = 600) {
+        self.value = value
+    }
+}
+
 struct TimeAxisLayout: Equatable {
     let dayStartMinute: Int
     let dayEndMinute: Int

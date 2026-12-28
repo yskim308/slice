@@ -18,7 +18,7 @@ struct DayFocusView: View {
     @State private var cursorSlot: SlotAddress?
     @State private var dragStartRow: Int?
     @State private var dragEndRow: Int?
-    @State private var timelineWidth: CGFloat = 600
+    @State private var timelineWidthBox = LayoutWidthBox(600)
     @State private var isDraggingFillHandle = false
     @State private var fillDragEndRow: Int?
     @State private var isHoveringFillHandle = false
@@ -278,22 +278,22 @@ struct DayFocusView: View {
                             .allowsHitTesting(false)
                     }
                     if let range = selectionRowRange, dragStartRow == nil, slots.indices.contains(range.upperBound) {
-                        let pt = fillHandlePoint(range: range, axis: axis)
+                        let handleY = min(axis.y(for: slots[range.upperBound] + settings.intervalMinutes, isEndBoundary: true) - 1, axis.totalHeight - 5)
                         let diameter: CGFloat = (isHoveringFillHandle || isDraggingFillHandle) ? 9 : 8
-                        Circle()
-                            .fill(Color.accentColor)
-                            .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
-                            .frame(width: diameter, height: diameter)
-                            .position(pt)
-                            .allowsHitTesting(false)
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Circle()
+                                .fill(Color.accentColor)
+                                .overlay(Circle().stroke(Color(nsColor: .windowBackgroundColor), lineWidth: 1.5))
+                                .frame(width: diameter, height: diameter)
+                        }
+                        .padding(.trailing, max(0, 6 - diameter / 2))
+                        .offset(y: handleY - diameter / 2)
+                        .allowsHitTesting(false)
                     }
                 }
                 .frame(height: axis.totalHeight, alignment: .top)
-                .background(GeometryReader { geo in
-                    Color.clear
-                        .onAppear { timelineWidth = geo.size.width }
-                        .onChange(of: geo.size.width) { _, w in if abs(w - timelineWidth) > 0.5 { timelineWidth = w } }
-                })
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { timelineWidthBox.value = $0 }
                 .contentShape(Rectangle())
                 .onContinuousHover { phase in
                     switch phase {
@@ -384,7 +384,7 @@ struct DayFocusView: View {
     // MARK: - Selection & Shortcuts
 
     private func fillHandlePoint(range: ClosedRange<Int>, axis: TimeAxisLayout) -> CGPoint {
-        let x = max(timeRailWidth + 24, timelineWidth - 6)
+        let x = max(timeRailWidth + 24, timelineWidthBox.value - 6)
         let y = min(axis.y(for: slots[range.upperBound] + settings.intervalMinutes, isEndBoundary: true) - 1, axis.totalHeight - 5)
         return CGPoint(x: x, y: y)
     }

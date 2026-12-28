@@ -10,6 +10,7 @@ struct WeekInspectorView: View {
     var emptyIcon: String = "chart.pie"
     var emptyTitle: String = "No Logged Time"
     var emptyDescription: String = "Select slots and press 1–9 or click a category to start logging."
+    var showLeadingDivider: Bool = true
 
     var body: some View {
         ScrollView {
@@ -80,6 +81,6 @@ struct WeekInspectorView: View {
             .padding(16)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .leading) { Divider() }
+        .overlay(alignment: .leading) { if showLeadingDivider { Divider() } }
     }
 }
