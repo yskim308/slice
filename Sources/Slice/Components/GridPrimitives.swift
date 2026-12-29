@@ -1,10 +1,65 @@
 import SwiftUI
+import AppKit
 import SliceCore
 
 enum GridInputMode: String, Equatable {
     case normal = "NORMAL"
     case visual = "VISUAL"
     case insert = "INSERT"
+}
+
+/// Captures `keyDown` events for a specific host window while no text editor (`NSTextView`) is active,
+/// preventing SwiftUI `@FocusState` loss when switching apps, clicking sidebars, or using popovers.
+@MainActor
+final class KeyDownMonitorBox {
+    weak var hostWindow: NSWindow?
+    var onKeyDown: ((NSEvent) -> Bool)?
+    private var monitor: Any?
+
+    func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let handled = MainActor.assumeIsolated {
+                guard let self,
+                      let win = self.hostWindow,
+                      event.window === win,
+                      win.isKeyWindow,
+                      win.attachedSheet == nil,
+                      !(win.firstResponder is NSTextView),
+                      let handler = self.onKeyDown else {
+                    return false
+                }
+                return handler(event)
+            }
+            return handled ? nil : event
+        }
+    }
+
+    func remove() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+        onKeyDown = nil
+    }
+}
+
+struct WindowHostingProbe: NSViewRepresentable {
+    let onResolve: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { [weak view] in
+            onResolve(view?.window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if let window = nsView.window {
+            onResolve(window)
+        }
+    }
 }
 
 /// Non-observable width storage updated via `.onGeometryChange` so pointer hit-testing reads live width
@@ -116,22 +171,22 @@ struct StackedCategoryBar: View {
     }
 }
 
-extension KeyPress {
+extension NSEvent {
     var isDeleteKey: Bool {
-        key == .delete || key == .deleteForward
-            || characters == "\u{7F}" || characters == "\u{08}" || characters == "\u{F728}"
+        keyCode == 51 || keyCode == 117
     }
 
     /// Maps Arrow keys and vim-style `h/j/k/l` (plus `Shift` to extend) while ignoring Cmd/Option/Control chords.
     var navigationDelta: (dDay: Int, dRow: Int)? {
-        guard modifiers.subtracting([.shift, .numericPad]).isEmpty else { return nil }
-        switch key {
-        case .leftArrow: return (-1, 0)
-        case .downArrow: return (0, 1)
-        case .upArrow: return (0, -1)
-        case .rightArrow: return (1, 0)
+        let mods = modifierFlags.intersection([.command, .control, .option, .shift])
+        guard mods.isSubset(of: [.shift]) else { return nil }
+        switch keyCode {
+        case 123: return (-1, 0) // Left
+        case 124: return (1, 0)  // Right
+        case 125: return (0, 1)  // Down
+        case 126: return (0, -1) // Up
         default:
-            switch characters.lowercased() {
+            switch charactersIgnoringModifiers?.lowercased() {
             case "h": return (-1, 0)
             case "j": return (0, 1)
             case "k": return (0, -1)
