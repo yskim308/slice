@@ -47,9 +47,9 @@ swift test
 # Run directly from terminal
 swift run Slice
 
-# Package as a standalone macOS app bundle (build/Slice.app)
+# Package as build/Slice.app and install to /Applications/Slice.app (--no-install to skip)
 ./scripts/build-app.sh
-open build/Slice.app
+open /Applications/Slice.app
 ```
 
 Data is stored locally at `~/Library/Application Support/Slice/slice.store`.

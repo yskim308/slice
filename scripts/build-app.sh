@@ -3,6 +3,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP_DIR="${ROOT_DIR}/build/Slice.app"
+INSTALL_DIR="/Applications/Slice.app"
+INSTALL=1
+if [[ "${1:-}" == "--no-install" ]]; then
+    INSTALL=0
+fi
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
@@ -53,4 +58,15 @@ cat > "${CONTENTS_DIR}/Info.plist" << 'EOF'
 </plist>
 EOF
 
-echo "Done! Launch with: open \"${APP_DIR}\""
+if [[ "${INSTALL}" -eq 1 ]]; then
+    if [[ -w "/Applications" ]]; then
+        echo "Installing to ${INSTALL_DIR}..."
+        rm -rf "${INSTALL_DIR}"
+        ditto "${APP_DIR}" "${INSTALL_DIR}"
+        echo "Done! Launch with: open \"${INSTALL_DIR}\""
+    else
+        echo "Note: /Applications is not writable; skipped install. Bundle ready at: ${APP_DIR}"
+    fi
+else
+    echo "Done! Launch with: open \"${APP_DIR}\""
+fi
