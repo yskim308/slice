@@ -142,9 +142,6 @@ struct NoteAutocompleteField: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
-                            Text("×\(suggestion.count)")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 5)
