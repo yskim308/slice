@@ -161,6 +161,7 @@ struct MonthOverviewView: View {
         maxFocus: Int
     ) -> some View {
         let focusSeg = focusCategoryID.flatMap { fid in segments.first(where: { $0.id == fid }) }
+        let dominant = (focusCategoryID == nil && totalMinutes > 0) ? segments.first : nil
         let heatOpacity: Double = {
             guard let focusSeg else { return 0 }
             return 0.2 + 0.75 * (Double(focusSeg.minutes) / Double(max(1, maxFocus)))
@@ -197,6 +198,10 @@ struct MonthOverviewView: View {
                     totalMinutes: totalMinutes,
                     height: 10
                 )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.12), lineWidth: 0.75)
+                )
 
                 // Up to 2 top mini-labels
                 VStack(alignment: .leading, spacing: 1) {
@@ -221,7 +226,14 @@ struct MonthOverviewView: View {
                 if let focusSeg {
                     Color(hex: focusSeg.hex).opacity(colorScheme == .dark ? heatOpacity * 0.6 : heatOpacity)
                 } else {
-                    Color(nsColor: .controlBackgroundColor).opacity(inMonth ? 1.0 : 0.45)
+                    ZStack {
+                        Color(nsColor: .controlBackgroundColor).opacity(inMonth ? 1.0 : 0.45)
+                        if let dominant {
+                            let share = Double(dominant.minutes) / Double(totalMinutes)
+                            let baseOpacity = colorScheme == .dark ? (0.05 + 0.25 * share) : (0.10 + 0.50 * share)
+                            Color(hex: dominant.hex).opacity(inMonth ? baseOpacity : baseOpacity * 0.45)
+                        }
+                    }
                 }
             }
         )
