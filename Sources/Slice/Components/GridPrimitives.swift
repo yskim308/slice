@@ -154,11 +154,12 @@ struct StackedCategoryBar: View {
     var body: some View {
         GeometryReader { geo in
             let total = max(1, totalMinutes)
+            let ordered = segments.sorted { $0.minutes > $1.minutes }
             HStack(spacing: 1) {
-                if segments.isEmpty {
+                if ordered.isEmpty {
                     RoundedRectangle(cornerRadius: 3).fill(Color.primary.opacity(0.08))
                 } else {
-                    ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    ForEach(Array(ordered.enumerated()), id: \.offset) { _, seg in
                         RoundedRectangle(cornerRadius: 2)
                             .fill(Color(hex: seg.colorHex))
                             .frame(width: max(3, geo.size.width * CGFloat(seg.minutes) / CGFloat(total)))

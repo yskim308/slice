@@ -44,7 +44,7 @@ struct MonthOverviewView: View {
             let segs: [(UUID, String, Int)] = categories.compactMap { cat in
                 guard let m = byCat[cat.id], m > 0 else { return nil }
                 return (cat.id, cat.colorHex, m)
-            }
+            }.sorted { $0.2 > $1.2 }
             result[dk] = (total, segs)
         }
         return result
