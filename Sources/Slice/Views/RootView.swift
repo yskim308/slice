@@ -31,6 +31,7 @@ struct RootView: View {
 
     @State private var selectedSection: SidebarSection = .weekGrid
     @State private var selectedDay: DayKey = .today()
+    @State private var showInspector = true
 
     private var todayLogicalDay: DayKey {
         settings.currentLogicalSlot().dayKey
@@ -82,10 +83,12 @@ struct RootView: View {
     @ViewBuilder
     private var detailContent: some View {
         switch selectedSection {
-        case .weekGrid:
-            TimeGridView(mode: .week, selectedDay: $selectedDay)
-        case .dayFocus:
-            TimeGridView(mode: .day, selectedDay: $selectedDay)
+        case .weekGrid, .dayFocus:
+            TimeGridView(
+                mode: selectedSection == .dayFocus ? .day : .week,
+                selectedDay: $selectedDay,
+                showInspector: $showInspector
+            )
         case .month:
             MonthOverviewView(
                 selectedDay: $selectedDay,

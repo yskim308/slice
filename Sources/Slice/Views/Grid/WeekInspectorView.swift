@@ -6,15 +6,25 @@ struct WeekInspectorView: View {
     let title: String
     let subtitle: String
     let report: AnalyticsReport
+    @Binding var scope: TimeGridMode
+    var isSelectionSummary: Bool = false
     var maxNotes: Int = 6
     var emptyIcon: String = "chart.pie"
     var emptyTitle: String = "No Logged Time"
     var emptyDescription: String = "Select slots and press 1–9 or click a category to start logging."
-    var showLeadingDivider: Bool = true
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                if !isSelectionSummary {
+                    Picker("Inspector Scope", selection: $scope) {
+                        Text("Day").tag(TimeGridMode.day)
+                        Text("Week").tag(TimeGridMode.week)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.headline)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).monospacedDigit()
@@ -81,6 +91,5 @@ struct WeekInspectorView: View {
             .padding(16)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .leading) { if showLeadingDivider { Divider() } }
     }
 }

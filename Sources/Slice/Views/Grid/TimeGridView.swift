@@ -32,6 +32,7 @@ private struct GridEntryBlock: Equatable, Identifiable {
 struct TimeGridView: View {
     let mode: TimeGridMode
     @Binding var selectedDay: DayKey
+    @Binding var showInspector: Bool
 
     @Environment(SliceStore.self) private var store
     @Environment(SettingsStore.self) private var settings
@@ -44,8 +45,15 @@ struct TimeGridView: View {
     @State private var anchorSlot: SlotAddress?
     @State private var cursorSlot: SlotAddress?
     @State private var noteText = ""
-    @State private var showInspector = true
+    @State private var inspectorScope: TimeGridMode
     @State private var showDatePicker = false
+
+    init(mode: TimeGridMode, selectedDay: Binding<DayKey>, showInspector: Binding<Bool>) {
+        self.mode = mode
+        self._selectedDay = selectedDay
+        self._showInspector = showInspector
+        self._inspectorScope = State(initialValue: mode)
+    }
     @State private var dragStartCoords: GridCoords?
     @State private var dragEndCoords: GridCoords?
     @State private var isDraggingFillHandle = false
@@ -67,9 +75,9 @@ struct TimeGridView: View {
 
     private var isDayMode: Bool { mode == .day }
     private var timeRailWidth: CGFloat { isDayMode ? 72 : 60 }
-    private var visibleDays: [DayKey] {
-        isDayMode ? [selectedDay] : selectedDay.daysInWeek(weekStartsOnMonday: settings.weekStartsOnMonday)
-    }
+    private var weekDays: [DayKey] { selectedDay.daysInWeek(weekStartsOnMonday: settings.weekStartsOnMonday) }
+    private var visibleDays: [DayKey] { isDayMode ? [selectedDay] : weekDays }
+    private var inspectorDay: DayKey { cursorSlot?.dayKey ?? selectedSlots.sorted().first?.dayKey ?? selectedDay }
     private var colCount: Int { max(1, visibleDays.count) }
     private var currentColumnWidth: CGFloat { max(40, columnsWidthBox.value / CGFloat(colCount)) }
 
@@ -90,7 +98,7 @@ struct TimeGridView: View {
     private var slots: [Int] { settings.slotsForDay }
     private var currentLogicalSlot: SlotAddress { settings.currentLogicalSlot() }
     private var weekTitle: String {
-        guard let first = visibleDays.first, let last = visibleDays.last else { return "" }
+        guard let first = weekDays.first, let last = weekDays.last else { return "" }
         return "\(first.formattedMonthDay) – \(last.formattedMedium)"
     }
 
@@ -168,8 +176,19 @@ struct TimeGridView: View {
                 )
                 return (filtered, f)
             }
-            return (bundle.snapshots, AnalyticsFilter(
-                startDay: visibleDays.first ?? selectedDay, endDay: visibleDays.last ?? selectedDay,
+            if inspectorScope == .day {
+                let targetDay = inspectorDay
+                let key = targetDay.rawValue
+                let daySnaps = entries.compactMap { $0.dayKey == key ? $0.snapshot : nil }
+                return (daySnaps, AnalyticsFilter(
+                    startDay: targetDay, endDay: targetDay,
+                    timeStartMinute: settings.dayStartMinute, timeEndMinute: settings.dayEndMinute
+                ))
+            }
+            let weekKeySet = Set(weekDays.map(\.rawValue))
+            let weekSnaps = entries.compactMap { weekKeySet.contains($0.dayKey) ? $0.snapshot : nil }
+            return (weekSnaps, AnalyticsFilter(
+                startDay: weekDays.first ?? selectedDay, endDay: weekDays.last ?? selectedDay,
                 timeStartMinute: settings.dayStartMinute, timeEndMinute: settings.dayEndMinute
             ))
         }()
@@ -266,42 +285,41 @@ struct TimeGridView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { showInspector.toggle() } label: {
-                    Label(isDayMode ? "Toggle Daily Inspector" : "Toggle Week Inspector", systemImage: "sidebar.right")
+                    Label("Toggle Inspector", systemImage: "sidebar.right")
                 }
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .help(isDayMode ? "Toggle Daily Inspector (⌥⌘I)" : "Toggle Week Inspector (⌥⌘I)")
+                .help("Toggle Inspector (⌥⌘I)")
             }
         }
         .inspector(isPresented: $showInspector) {
-            Group {
-                if selectedSlots.count > 1 {
-                    WeekInspectorView(
-                        title: "Selection Summary",
-                        subtitle: "\(selectedSlots.count) selected slots",
-                        report: report,
-                        showLeadingDivider: false
-                    )
-                } else if isDayMode {
-                    WeekInspectorView(
-                        title: "Daily Diagnostic",
-                        subtitle: "\(report.totalMinutes) min logged · \(Int((report.coveragePercent * 100).rounded()))% of day window",
-                        report: report,
-                        maxNotes: 0,
-                        emptyIcon: "sun.max",
-                        emptyTitle: "Empty Day",
-                        emptyDescription: "Click a row and press 1–9 to assign a category.",
-                        showLeadingDivider: false
-                    )
-                } else {
-                    WeekInspectorView(
-                        title: "Week Summary",
-                        subtitle: weekTitle,
-                        report: report,
-                        showLeadingDivider: false
-                    )
+            let isMulti = selectedSlots.count > 1
+            let title = isMulti ? "Selection Summary" : (inspectorScope == .day ? "Day Summary" : "Week Summary")
+            let subtitle: String = {
+                if isMulti { return "\(selectedSlots.count) selected slots" }
+                if inspectorScope == .day {
+                    return "\(inspectorDay.formattedShort) · \(Int((report.coveragePercent * 100).rounded()))% of day"
                 }
-            }
+                return weekTitle
+            }()
+            WeekInspectorView(
+                title: title,
+                subtitle: subtitle,
+                report: report,
+                scope: $inspectorScope,
+                isSelectionSummary: isMulti,
+                maxNotes: inspectorScope == .day && !isMulti ? 0 : 6,
+                emptyIcon: inspectorScope == .day && !isMulti ? "sun.max" : "chart.pie",
+                emptyTitle: inspectorScope == .day && !isMulti ? "Empty Day" : "No Logged Time",
+                emptyDescription: inspectorScope == .day && !isMulti
+                    ? "Click a row and press 1–9 to assign a category."
+                    : "Select slots and press 1–9 or click a category to start logging."
+            )
             .inspectorColumnWidth(min: 220, ideal: 256, max: 320)
+        }
+        .onChange(of: mode) { _, newMode in
+            inspectorScope = newMode
+            showDatePicker = false
+            resetSelection()
         }
         .background(WindowHostingProbe { keyMonitorBox.hostWindow = $0 })
         .onAppear {
